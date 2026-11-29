@@ -1369,25 +1369,10 @@ describe("a chart's ease and stretch", () => {
     expect(text()).toContain(
       "Shoppers always see why a size was picked, so they can trust it.",
     );
-    expect(preview()).toBe(
-      [
-        "What shoppers seePreview",
-        "Question 3 of 3Find my size",
-        "How do you like tops to fit?SnugRegularRelaxedBackSee my size",
-        "Your sizeL",
-        "Your 37.5 in bust with 2 in of ease falls in L on this chart, and you like a regular fit.",
-        "Select L",
-      ].join(""),
+    // The preview's own drawing is ShopperPreview.test.tsx's.
+    expect(preview()).toContain(
+      "with 2 in of ease falls in L on this chart, and you like a regular fit.Select L",
     );
-    expect(document.querySelector(".shopper .opt.on")!.textContent).toBe(
-      "Regular",
-    );
-    // Nothing in the picture is a control.
-    expect(
-      document.querySelectorAll(
-        ".shopper :is(button, input, select, a, s-button)",
-      ),
-    ).toHaveLength(0);
 
     await type(picked(), BOTTOMS);
     expect(rules()[0]).toBe(

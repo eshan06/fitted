@@ -3,9 +3,9 @@ import { type Answers, findSize } from "../../lib/fit-finder";
 import {
   type FitChart,
   describe,
+  formFields,
   formatEase,
   howItPicks,
-  lastStep,
   parseEase,
   reasonText,
   sampleAnswers,
@@ -239,36 +239,55 @@ group("what shoppers see", () => {
     });
   });
 
-  it("draws the last question with the sample's answer marked", () => {
+  it("draws every question as the storefront's one form, filled with the sample's answers", () => {
     const c = named();
-    const step = (q: FitChart["fit"]["questions"][number]) => {
-      c.fit.questions = [q];
-      return lastStep(c, sampleAnswers(c));
-    };
-    expect(step({ id: "q3", kind: "fit" })).toEqual({
-      words: "How do you like tops to fit?",
-      options: [
-        { label: "Snug", on: false },
-        { label: "Regular", on: true },
-        { label: "Relaxed", on: false },
-      ],
-    });
-    expect(step({ id: "q2", kind: "usual_size" }).options).toEqual(
-      ["XS", "S", "M", "L", "XL"].map((label) => ({
-        label,
-        on: label === "M",
-      })),
-    );
-    expect(
-      step({ id: "q1", kind: "measure", col: "bust", optional: true }),
-    ).toEqual({
-      words: "What's your bust measurement?",
-      options: [{ label: "37.5 in", on: true }],
-    });
-    expect(step(shoulders).options).toEqual([
-      { label: "a", on: false },
-      { label: "Broad", on: true },
+    c.fit.questions.push(shoulders);
+    const NO_TAPE =
+      "No tape measure? Leave bust empty and we'll start from the size you usually wear.";
+    expect(formFields(c, sampleAnswers(c))).toEqual([
+      { words: "What's your bust measurement? (optional)", value: "37.5 in" },
+      { words: "What size do you usually wear?", value: "M", note: NO_TAPE },
+      {
+        words: "How do you like tops to fit?",
+        options: [
+          { label: "Snug", on: false },
+          { label: "Regular", on: true },
+          { label: "Relaxed", on: false },
+        ],
+      },
+      {
+        words: "Which best describes your shoulders?",
+        options: [
+          { label: "a", on: false },
+          { label: "Broad", on: true },
+        ],
+      },
     ]);
+  });
+
+  it("leaves out the no-tape line once a measurement is required, and blanks what the sample skips", () => {
+    const c = named();
+    c.fit.questions = [
+      { id: "q1", kind: "measure", col: "bust", optional: false },
+      { id: "q5", kind: "measure", col: "waist", optional: true }, // M has no waist
+      { id: "q2", kind: "usual_size" },
+    ];
+    c.words["fit.q5"] = "What's your waist?";
+    expect(formFields(c, sampleAnswers(c))).toEqual([
+      { words: "What's your bust measurement?", value: "37.5 in" },
+      { words: "What's your waist? (optional)", value: "" },
+      { words: "What size do you usually wear?", value: "M", note: "" },
+    ]);
+    // Every measurement optional: the storefront names them all.
+    c.fit.questions[0] = {
+      id: "q1",
+      kind: "measure",
+      col: "bust",
+      optional: true,
+    };
+    expect(formFields(c, sampleAnswers(c))[2].note).toBe(
+      "No tape measure? Leave bust and waist empty and we'll start from the size you usually wear.",
+    );
   });
 
   // Each reason as findSize gives it on Women's tops (bust 33-34 for XS, two

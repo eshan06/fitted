@@ -164,27 +164,45 @@ export function sampleAnswers(c: FitChart): Answers {
   return answers;
 }
 
-// The last question and its answers as the preview draws them, the sample's marked.
-export function lastStep(c: FitChart, answers: Answers) {
-  const q = c.fit.questions.at(-1)!;
-  const a = answers[q.id];
-  const options =
-    q.kind === "measure"
-      ? typeof a === "object"
-        ? [{ label: `${a.value} ${a.unit}`, on: true }]
-        : []
-      : q.kind === "fit"
-        ? ["Snug", "Regular", "Relaxed"].map((o) => ({
-            label: o,
-            on: o.toLowerCase() === a,
-          }))
-        : q.kind === "usual_size"
-          ? c.table.rows.map((r) => ({ label: size(c, r.id), on: r.id === a }))
+// Every question as the storefront's one form draws it (§10), filled with the
+// sample's answers: a fit or choice question as its answers with the sample's
+// marked, any other as a field holding the sample's answer, if it has one.
+export function formFields(c: FitChart, answers: Answers) {
+  const qs = c.fit.questions;
+  const cols = qs.flatMap((q) =>
+    q.kind === "measure" ? [label(c, q.col).toLowerCase()] : [],
+  );
+  // The storefront's fine print under the usual size when no measurement is required.
+  const noTape =
+    cols.length && qs.every((q) => q.kind !== "measure" || q.optional)
+      ? `No tape measure? Leave ${new Intl.ListFormat("en").format(cols)} empty and we'll start from the size you usually wear.`
+      : "";
+  return qs.map((q) => {
+    const a = answers[q.id];
+    if (q.kind === "fit" || q.kind === "choice") {
+      const options =
+        q.kind === "fit"
+          ? ["Snug", "Regular", "Relaxed"].map((o) => ({
+              label: o,
+              on: o.toLowerCase() === a,
+            }))
           : q.options.map((o) => ({
               label: c.words[`fit.${q.id}.${o.id}`] || o.id,
               on: o.id === a,
             }));
-  return { words: words(c, q), options };
+      return { words: words(c, q), options };
+    }
+    if (q.kind === "usual_size")
+      return {
+        words: words(c, q),
+        value: typeof a === "string" ? size(c, a) : "",
+        note: noTape,
+      };
+    return {
+      words: q.optional ? `${words(c, q)} (optional)` : words(c, q),
+      value: typeof a === "object" ? `${a.value} ${a.unit}` : "",
+    };
+  });
 }
 
 // Why findSize picked what it did, as the shopper reads it, naming the ease
