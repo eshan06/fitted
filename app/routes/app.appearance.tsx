@@ -19,9 +19,11 @@ import { SaveBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import {
   type Admin,
+  AccessDeniedError,
   AdminApiError,
   themeEditorUrl,
 } from "../models/admin.server";
+import { refused } from "../models/access.server";
 import { readFile, uploadFont } from "../models/files.server";
 import { FONT_MAX, FONT_WORDS, fontType } from "../lib/font-file";
 import {
@@ -59,6 +61,11 @@ const COPY: Record<string, string[]> = {
     "Your edits weren't saved, so nothing was overwritten.",
     "**Reload latest shows the newest settings and discards your edits.",
   ],
+  // The line that names the access to ask for is the action's message.
+  access: [
+    "Your account can't save these settings",
+    "Shopify refused the save, so the size guide on your store hasn't changed. Your edits are still here.",
+  ],
   shopify: [
     "Your appearance changes weren't saved",
     "Shopify didn't respond in time, so shoppers still see the size guide as it was. Your edits are still here.",
@@ -72,7 +79,10 @@ async function load(admin: Parameters<typeof getSettings>[0], shop: string) {
   try {
     return await getSettings(admin);
   } catch (err) {
-    if (!(err instanceof SettingsReadWriteError)) throw err;
+    if (!(
+      err instanceof SettingsReadWriteError || err instanceof AdminApiError
+    ))
+      throw err;
     log(shop, err);
     return refusal("load");
   }
@@ -121,6 +131,7 @@ async function upload(request: Request, admin: Admin, shop: string) {
     if (!(err instanceof AdminApiError)) throw err;
     // The screen dropped it: nothing went wrong, and no one reads the answer.
     if (err.detail !== "aborted") log(shop, err);
+    if (err instanceof AccessDeniedError) return refused(err, "edit", "it");
     const error = { code: "upload", message: FONT_WORDS.failed };
     return data({ error }, { status: 502 });
   }
@@ -156,8 +167,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
     if (err instanceof SettingsConflictError)
       return data(refusal("conflict"), { status: 409 });
-    if (!(err instanceof SettingsReadWriteError)) throw err;
+    if (!(
+      err instanceof SettingsReadWriteError || err instanceof AdminApiError
+    ))
+      throw err;
     log(session.shop, err);
+    if (err instanceof AccessDeniedError) return refused(err);
     return data(refusal("shopify"), { status: 502 });
   }
 };
@@ -562,6 +577,10 @@ function Editor(props: {
             fontUpload.sending,
           )}
           {button("Cancel", dismiss)}
+        </Banner>
+      ) : code === "access" ? (
+        <Banner copy={[...COPY.access, `**${notice?.error?.message}`]}>
+          {button("Try saving again", save, fontUpload.sending)}
         </Banner>
       ) : (
         code && (

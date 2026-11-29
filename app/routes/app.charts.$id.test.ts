@@ -1,6 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AdminApiError } from "../models/admin.server";
+import { AccessDeniedError, AdminApiError } from "../models/admin.server";
 import {
   ChartConflictError,
   ChartNotFoundError,
@@ -134,6 +134,16 @@ const result = async (p: Promise<unknown>) => {
     ? { status: r.init?.status, body: r.data }
     : { status: 200, body: r };
 };
+
+// Shopify refusing this staff member, as its GraphQL error words it.
+const deniedFor = (field: string, scope: string) => ({
+  message: `Access denied for ${field} field. Required access: \`${scope}\` access scope.`,
+  extensions: { code: "ACCESS_DENIED" },
+});
+const refusal = (field: string, scope: string) =>
+  new AccessDeniedError(JSON.stringify([deniedFor(field, scope)]));
+const askFor = (what: string) =>
+  `Ask the store owner to give ${what} in Settings › Users.`;
 
 let logs: string[];
 beforeEach(() => {
@@ -520,6 +530,65 @@ describe("saving a chart", () => {
     const r = await result(save("ACTIVE"));
     expect(r.status).toBe(502);
     expect(r.body).toMatchObject({ historyMissed: true });
+  });
+
+  it("says Shopify refused this staff member, keeping nothing and naming the access (403)", async () => {
+    m.updateChart.mockRejectedValue(
+      refusal("metaobjectUpdate", "write_metaobjects"),
+    );
+    const r = await result(save("ACTIVE"));
+    expect(r).toEqual({
+      status: 403,
+      body: {
+        error: {
+          code: "access",
+          message: askFor("your account edit access to Metaobjects"),
+        },
+      },
+    });
+    expect(m.recordVersion).not.toHaveBeenCalled();
+    expect(m.publishChart).not.toHaveBeenCalled();
+    // Shopify's raw text is logged, never shown.
+    expect(JSON.parse(logs[0]).detail).toContain("metaobjectUpdate");
+    // A refusal that names no access asks for a check instead.
+    m.createChart.mockRejectedValue(
+      new AccessDeniedError(new Response(null, { status: 403 })),
+    );
+    expect(await result(post("new", { chart: chart(), handle: COPY }))).toEqual(
+      {
+        status: 403,
+        body: {
+          error: {
+            code: "access",
+            message:
+              "Ask the store owner to check your account's access in Settings › Users.",
+          },
+        },
+      },
+    );
+  });
+
+  it("says the edits saved when Shopify refuses only the publish (403)", async () => {
+    m.updateChart.mockResolvedValue({
+      ...stored("DRAFT"),
+      updatedAt: "2026-11-19T00:00:09Z",
+    });
+    m.publishChart.mockRejectedValue(
+      refusal("metaobjectUpdate", "write_metaobjects"),
+    );
+    m.recordVersion.mockResolvedValue(false);
+    expect(await result(save("ACTIVE"))).toEqual({
+      status: 403,
+      body: {
+        error: {
+          code: "access",
+          message: askFor("your account edit access to Metaobjects"),
+        },
+        updatedAt: "2026-11-19T00:00:09Z",
+        historyMissed: true,
+      },
+    });
+    expect(m.startResolve).not.toHaveBeenCalled();
   });
 
   it("records no version when Shopify refuses the save", async () => {
@@ -936,6 +1005,25 @@ describe("uploading a How to measure image", () => {
     expect(await postImage(image())).toEqual(failed);
   });
 
+  it("says Shopify refused this staff member the upload, naming Files (403)", async () => {
+    const { sent } = fakeFiles();
+    admin.graphql.mockResolvedValue(
+      Response.json({
+        data: null,
+        errors: [deniedFor("stagedUploadsCreate", "write_files")],
+      }),
+    );
+    expect(await postImage(image())).toEqual({
+      status: 403,
+      body: {
+        error: { code: "access", message: askFor("it edit access to Files") },
+      },
+    });
+    // Never retried: asking again can't help until the owner adds access.
+    expect(admin.graphql).toHaveBeenCalledTimes(1);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   it("waits while Shopify processes the image", async () => {
     const { calls } = fakeFiles({
       statuses: ["UPLOADED", "PROCESSING", "READY"],
@@ -1104,6 +1192,30 @@ describe("discarding an image the editor let go", () => {
       body: { error: { code: "not_fitted" } },
     });
     expect(admin.graphql).not.toHaveBeenCalled();
+  });
+
+  it("says Shopify refused this staff member the delete (403)", async () => {
+    const sig = await sigFor();
+    admin.graphql.mockImplementation(async (query: string) =>
+      Response.json(
+        query.includes("ChartList")
+          ? {
+              data: {
+                metaobjects: {
+                  nodes: [],
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                },
+              },
+            }
+          : { data: null, errors: [deniedFor("fileDelete", "write_files")] },
+      ),
+    );
+    expect(await drop({ id: FILE, sig })).toEqual({
+      status: 403,
+      body: {
+        error: { code: "access", message: askFor("it delete access to Files") },
+      },
+    });
   });
 
   it("deletes nothing when the charts can't be read, logging why (502)", async () => {

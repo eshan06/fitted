@@ -56,6 +56,11 @@ export const COPY: Record<string, string[]> = {
     "Nothing was saved, since saving rules also updates your products.",
     "**Ask the store owner to add Products access to your account in Settings › Users.",
   ],
+  // The line that names the access to ask for is the action's message.
+  access: [
+    "Your account can't save rules",
+    "Shopify refused the save, so your rules haven't changed. Your edits are still here.",
+  ],
   plan: [
     "This change needs the Standard plan",
     "On Free, tag, product type, vendor and metafield conditions keep working but can't be added or changed, so nothing was saved.",
@@ -466,6 +471,11 @@ export function RulesEditor(props: {
           <Banner copy={COPY.conflict}>
             {button("Reload latest", () => revalidator.revalidate())}
             {button("Cancel", dismiss)}
+          </Banner>
+        )}
+        {err?.code === "access" && (
+          <Banner copy={[...COPY.access, `**${err.message}`]}>
+            {button("Try saving again", save)}
           </Banner>
         )}
         {(err?.code === "product_access" || err?.code === "shopify") && (

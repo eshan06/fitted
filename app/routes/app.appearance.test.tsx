@@ -32,13 +32,14 @@ const SHOP = "fitted-dev.myshopify.com";
 const json = (body: unknown) => new Response(JSON.stringify(body));
 
 // One shop's `$app.settings`, enforcing compareDigest like Shopify. `down`
-// makes every call fail.
+// makes every call fail; `refuse` has Shopify refuse this staff member's save.
 function fakeStore(initial: Settings | null = null) {
   const store = {
     value: initial as Settings | null,
     digest: initial ? "d0" : null,
     writes: 0,
     down: false,
+    refuse: false,
   };
   const graphql = vi.fn(
     async (query: string, opts?: { variables?: Record<string, unknown> }) => {
@@ -59,6 +60,8 @@ function fakeStore(initial: Settings | null = null) {
             ],
           },
         });
+      if (store.refuse)
+        return json({ data: null, errors: [denied("metafieldsSet")] });
       const [mf] = opts!.variables!.metafields as {
         ownerId: string;
         value: string;
@@ -88,6 +91,14 @@ function fakeStore(initial: Settings | null = null) {
   );
   return Object.assign(store, { admin: { graphql } });
 }
+const denied = (field: string) => ({
+  message: `Access denied for ${field} field.`,
+  extensions: { code: "ACCESS_DENIED" },
+});
+const CHECK =
+  "Ask the store owner to check your account's access in Settings › Users.";
+const FILES =
+  "Ask the store owner to give it edit access to Files in Settings › Users.";
 // Stored settings with a fit finder and a second language the screen never edits.
 const saved = (): Settings => {
   const s = defaultSettings("en");
@@ -259,6 +270,26 @@ describe("loading and saving appearance", () => {
     });
     expect(store.writes).toBe(1);
     expect(store.value!.text.en.label).toBe("Fit guide");
+  });
+
+  it("says Shopify refused this staff member the save, and writes nothing (403)", async () => {
+    store.refuse = true;
+    expect(await post({ digest: "d0", edits: edits() })).toEqual({
+      status: 403,
+      body: { error: { code: "access", message: CHECK } },
+    });
+    expect(store.writes).toBe(0);
+    expect(JSON.parse(logs[0])).toMatchObject({ shop: SHOP });
+  });
+
+  it("says the settings didn't load when Shopify refuses this staff member the read, logging why", async () => {
+    store.admin.graphql.mockResolvedValue(
+      json({ data: null, errors: [denied("shopLocales")] }),
+    );
+    expect((await load()).appearance).toMatchObject({
+      error: { code: "load" },
+    });
+    expect(JSON.parse(logs[0])).toMatchObject({ shop: SHOP });
   });
 
   it("answers 502 in the screen's words when Shopify fails, logging the cause", async () => {
@@ -449,6 +480,24 @@ describe("appearance screen", () => {
     expect(heading()).toEqual([]);
   });
 
+  it("says Shopify refused this staff member's save, keeps the edits, and tries again", async () => {
+    await open();
+    await type(byId("label"), "Fit guide");
+    store.refuse = true;
+    await click("Save");
+    expect(heading()).toEqual(["Your account can't save these settings"]);
+    expect(text()).toContain(
+      "Shopify refused the save, so the size guide on your store hasn't changed. Your edits are still here.",
+    );
+    expect(document.querySelector("s-banner strong")?.textContent).toBe(CHECK);
+    expect(byId("label").value).toBe("Fit guide");
+
+    store.refuse = false;
+    await click("Try saving again");
+    expect(store.value!.text.en.label).toBe("Fit guide");
+    expect(heading()).toEqual([]);
+  });
+
   it("says so when the settings don't load, and Try again loads them", async () => {
     store.down = true;
     await open();
@@ -562,6 +611,7 @@ function fakeFiles({
   statuses = ["READY"],
   url = FILE_URL,
   target = 204,
+  refuse = false,
 } = {}) {
   const calls: { query: string; variables?: Record<string, unknown> }[] = [];
   const base = store.admin.graphql.getMockImplementation()!;
@@ -600,6 +650,17 @@ function fakeFiles({
   store.admin.graphql.mockImplementation(async (query, opts) => {
     if (!query.includes("FittedFont")) return base(query, opts);
     calls.push({ query, variables: opts?.variables });
+    if (refuse && query.includes("FittedFontStage"))
+      return json({
+        data: null,
+        errors: [
+          {
+            ...denied("stagedUploadsCreate"),
+            message:
+              "Access denied for stagedUploadsCreate field. Required access: `write_files` access scope.",
+          },
+        ],
+      });
     return json({ data: answer(query) });
   });
   const sent = vi
@@ -733,6 +794,16 @@ describe("uploading a font", () => {
     const { sent } = fakeFiles();
     sent.mockRejectedValue(new TypeError("fetch failed"));
     expect(await postFont(font())).toEqual(failed);
+  });
+
+  it("says Shopify refused this staff member the upload, naming Files (403)", async () => {
+    const { calls, sent } = fakeFiles({ refuse: true });
+    expect(await postFont(font())).toEqual({
+      status: 403,
+      body: { error: { code: "access", message: FILES } },
+    });
+    expect(calls).toHaveLength(1);
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it("deletes the file it made when Shopify doesn't keep it, and only that one", async () => {
@@ -877,6 +948,20 @@ describe("font upload screen", () => {
     expect(text()).toContain("Sora-Regular.woff2");
     expect(text()).toContain("saved in your Shopify Files");
     expect(labelled("Font").value).toBe("upload");
+  });
+
+  it("says Shopify refused this staff member the upload, and Try again sends it again", async () => {
+    fakeFiles({ refuse: true });
+    await open();
+    await type(labelled("Font"), "upload");
+    await choose(font("Sora-Regular.woff2"));
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe(
+      `Sora-Regular.woff2 didn't uploadYour account can't add files. ${FILES}Try again`,
+    );
+    const { sent } = fakeFiles();
+    await click("Try again");
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(text()).toContain("saved in your Shopify Files");
   });
 
   // The staged upload's POST waits until `release` is called.

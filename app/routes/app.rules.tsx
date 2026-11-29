@@ -4,10 +4,12 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { Link, data, useLoaderData, useRevalidator } from "react-router";
 import { authenticate } from "../shopify.server";
 import {
+  AccessDeniedError,
   AdminApiError,
   canReadProducts,
   pricingPlansUrl,
 } from "../models/admin.server";
+import { refused } from "../models/access.server";
 import { getPlan } from "../models/billing.server";
 import { chartPages, countChartProducts } from "../models/chart.server";
 import {
@@ -172,6 +174,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     if (err instanceof RulesConflictError) return fail(409, "conflict");
     if (!(err instanceof AdminApiError)) throw err;
     log(shop, err);
+    if (err instanceof AccessDeniedError) return refused(err);
     return fail(502, "shopify");
   }
 };

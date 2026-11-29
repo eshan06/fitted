@@ -340,6 +340,22 @@ export function Editor(props: {
       ],
       tryStatus,
     ],
+    // Shopify refused this staff member: after the edits saved when the
+    // answer carries their new updatedAt, else before anything was written.
+    access: notice?.updatedAt
+      ? [
+          `Your account can't ${publishing ? "publish" : "unpublish"} charts`,
+          [`${still}.`, err?.message ?? ""],
+          tryStatus,
+        ]
+      : [
+          "Your account can't save charts",
+          [
+            "Shopify refused the save, so the chart on your store hasn't changed. Your edits are still here.",
+            err?.message ?? "",
+          ],
+          action("Try saving again", () => save()),
+        ],
     // The Rules board's "No access to products" wording.
     product_access: [
       still,
@@ -514,7 +530,14 @@ export function Editor(props: {
         {err && (
           <s-banner tone="critical" heading={heading}>
             {lines.map((l) => (
-              <s-paragraph key={l}>{l}</s-paragraph>
+              <s-paragraph key={l}>
+                {/* The access to ask for is the canvas's bold line. */}
+                {l === err.message && err.code === "access" ? (
+                  <strong>{l}</strong>
+                ) : (
+                  l
+                )}
+              </s-paragraph>
             ))}
             {actions}
           </s-banner>

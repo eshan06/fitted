@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { createRoutesStub } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AdminApiError } from "../models/admin.server";
+import { AccessDeniedError, AdminApiError } from "../models/admin.server";
 import { ChartNotFoundError, type StoredChart } from "../models/chart.server";
 
 const m = vi.hoisted(() => ({
@@ -262,6 +262,31 @@ describe("deleting a chart", () => {
       init: { status: 403 },
     });
     expect(m.deleteChart).not.toHaveBeenCalled();
+    expect(m.startResolve).not.toHaveBeenCalled();
+  });
+
+  it("says Shopify refused this staff member the delete, naming the access, and moves no products (403)", async () => {
+    const denied = {
+      message:
+        "Access denied for metaobjectDelete field. Required access: `write_metaobjects` access scope.",
+      extensions: { code: "ACCESS_DENIED" },
+    };
+    m.deleteChart.mockRejectedValue(
+      new AccessDeniedError(JSON.stringify([denied])),
+    );
+    const res = await del(CHART);
+    expect(res).toMatchObject({
+      data: {
+        error: {
+          code: "access",
+          message:
+            "Ask the store owner to give your account delete access to Metaobjects in Settings › Users.",
+        },
+      },
+      init: { status: 403 },
+    });
+    expect(JSON.stringify(res)).not.toContain("metaobjectDelete");
+    expect(JSON.parse(logs[0]).detail).toContain("metaobjectDelete");
     expect(m.startResolve).not.toHaveBeenCalled();
   });
 
@@ -593,6 +618,37 @@ describe("the screen", () => {
       await act(() => new Promise((r) => setTimeout(r, 10)));
       expect(posted).toHaveLength(2);
       expect(hide).toHaveBeenCalledOnce();
+    });
+
+    it("says Shopify refused this staff member, and Try again asks once more", async () => {
+      answers = [
+        {
+          error: {
+            code: "access",
+            message:
+              "Ask the store owner to give your account delete access to Metaobjects in Settings › Users.",
+          },
+        },
+        { ok: true },
+      ];
+      const el = await show(Promise.resolve({ rows: ROWS, limit: null }));
+      const modal = await open(el, "Women's tops");
+      Object.assign(modal, { hideOverlay: vi.fn() });
+      await act(async () => button(modal, "Delete").click());
+      await act(() => new Promise((r) => setTimeout(r, 10)));
+      const banner = modal.querySelector("s-banner");
+      expect(banner?.getAttribute("heading")).toBe(
+        "Your account can't delete charts",
+      );
+      expect(banner?.textContent).toContain(
+        "Shopify refused, so the chart is still in your store and on its products.",
+      );
+      expect(banner?.textContent).toContain(
+        "Ask the store owner to give your account delete access to Metaobjects in Settings › Users.",
+      );
+      await act(async () => button(modal, "Try again").click());
+      await act(() => new Promise((r) => setTimeout(r, 10)));
+      expect(posted).toHaveLength(2);
     });
 
     it("opens fresh after a failure, for another chart or the same one", async () => {

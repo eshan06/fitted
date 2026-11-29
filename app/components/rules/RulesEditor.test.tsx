@@ -359,6 +359,40 @@ describe("display rules screen", () => {
     );
   });
 
+  it("says Shopify refused this staff member's save, keeps the edits, and tries again", async () => {
+    const { sent } = await open(
+      [edit(ranked())],
+      [
+        {
+          status: 403,
+          body: {
+            error: {
+              code: "access",
+              message:
+                "Ask the store owner to check your account's access in Settings › Users.",
+            },
+          },
+        },
+      ],
+    );
+    await click(buttons("Add condition")[0]);
+    bridge.resourcePicker.mockResolvedValue([
+      { id: "gid://shopify/Collection/3" },
+    ]);
+    await click(byLabel("Edit the picked collections"));
+    await click(buttons("Save")[0]);
+    expect(headings()).toEqual(["Your account can't save rules"]);
+    expect(text()).toContain(
+      "Shopify refused the save, so your rules haven't changed. Your edits are still here.",
+    );
+    expect(document.querySelector("s-banner strong")?.textContent).toBe(
+      "Ask the store owner to check your account's access in Settings › Users.",
+    );
+    await click(buttons("Try saving again")[0]);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
   // Seen on the dev store: the marks stayed after their condition was removed.
   it("drops the marks once a condition is added or removed, since they'd point at the wrong rows", async () => {
     await open([edit(ranked())]);

@@ -237,6 +237,70 @@ describe("chart editor screen", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("says Shopify refused this staff member's save, keeps the edits, and tries again", async () => {
+    const refused = {
+      status: 403,
+      body: {
+        error: {
+          code: "access",
+          message:
+            "Ask the store owner to give your account edit access to Metaobjects in Settings › Users.",
+        },
+      },
+    };
+    const { sent } = await open([stored()], [refused]);
+    await type(byLabel("XS, Bust"), "33");
+    await click("Save");
+    expect(document.querySelector("s-banner")?.getAttribute("heading")).toBe(
+      "Your account can't save charts",
+    );
+    expect(text()).toContain(
+      "Shopify refused the save, so the chart on your store hasn't changed. Your edits are still here.",
+    );
+    expect(document.querySelector("s-banner strong")?.textContent).toBe(
+      "Ask the store owner to give your account edit access to Metaobjects in Settings › Users.",
+    );
+    expect(text()).toContain(
+      "Ask the store owner to give your account edit access to Metaobjects in Settings › Users.",
+    );
+    expect(byLabel("XS, Bust").value).toBe("33");
+    await click("Try saving again");
+    expect(sent).toHaveLength(2);
+  });
+
+  it("says the edits saved when Shopify refused only the publish", async () => {
+    const { sent } = await open(
+      [stored()],
+      [
+        {
+          status: 403,
+          body: {
+            error: {
+              code: "access",
+              message:
+                "Ask the store owner to give your account edit access to Metaobjects in Settings › Users.",
+            },
+            updatedAt: "2026-11-19T10:05:00Z",
+          },
+        },
+      ],
+    );
+    await type(byLabel("Chart status"), "ACTIVE");
+    await click("Save");
+    expect(document.querySelector("s-banner")?.getAttribute("heading")).toBe(
+      "Your account can't publish charts",
+    );
+    expect(text()).toContain("Edits saved, but the chart is still a Draft.");
+    expect(text()).toContain(
+      "Ask the store owner to give your account edit access to Metaobjects in Settings › Users.",
+    );
+    await click("Try publishing again");
+    expect(sent[1]).toMatchObject({
+      status: "ACTIVE",
+      updatedAt: "2026-11-19T10:05:00Z",
+    });
+  });
+
   it("sends the new updatedAt after edits saved but the status didn't change", async () => {
     const { sent } = await open(
       [stored()],
@@ -1713,6 +1777,21 @@ describe("How to measure and Fit tips tabs", () => {
       { upload: "measure-tops.png" },
     ]);
     expect(document.querySelector(".drawing img")).not.toBeNull();
+  });
+
+  it("says Shopify refused this staff member the drawing, naming Files, and tries again", async () => {
+    const line =
+      "Ask the store owner to give it edit access to Files in Settings › Users.";
+    uploads = [
+      { status: 403, body: { error: { code: "access", message: line } } },
+    ];
+    const { sent } = await open([stored()]);
+    await openTab("How to measure");
+    await pick("measure-tops.png", PNG);
+    expect(text()).toContain("measure-tops.png didn't upload");
+    expect(text()).toContain(`Your account can't add files. ${line}`);
+    await click("Try again");
+    expect(sent).toHaveLength(2);
   });
 
   it("shows a stored drawing by its name, and Remove saves the chart without it", async () => {
