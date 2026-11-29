@@ -105,6 +105,14 @@ const fitted = (n: number, name: string, ease: object = { bust: 2 }) => ({
 type Node = ReturnType<typeof fitted>;
 const fitOf = (n: Node) => n.content.jsonValue.fit;
 
+const denied = (field: string, more = "") => ({
+  message: `Access denied for ${field} field. ${more}`,
+  extensions: { code: "ACCESS_DENIED" },
+});
+const METAOBJECTS =
+  "Ask the store owner to give your account edit access to Metaobjects in Settings › Users.";
+const CHECK =
+  "Ask the store owner to check your account's access in Settings › Users.";
 // One shop's `$app.settings`, enforcing compareDigest like Shopify, and its
 // charts. `down` makes every call fail.
 function fakeStore(initial: Settings | null = null) {
@@ -115,6 +123,9 @@ function fakeStore(initial: Settings | null = null) {
     down: false,
     chartsDown: false, // only the chart list fails
     chartWritesDown: false,
+    // Shopify refuses this staff member the chart writes, or the settings'.
+    chartWritesRefused: false,
+    settingsRefused: false,
     chartWritesMax: Infinity, // chart writes past this many fail
     chartReadsFresh: Infinity, // chart reads past this many see a newer save
     chartWrites: 0,
@@ -152,6 +163,16 @@ function fakeStore(initial: Settings | null = null) {
         });
       }
       if (query.includes("mutation ChartUpdate")) {
+        if (store.chartWritesRefused)
+          return json({
+            data: null,
+            errors: [
+              denied(
+                "metaobjectUpdate",
+                "Required access: `write_metaobjects` access scope.",
+              ),
+            ],
+          });
         if (store.chartWritesDown || store.chartWrites >= store.chartWritesMax)
           throw new Error("socket hang up");
         const { id, metaobject } = opts!.variables as {
@@ -208,6 +229,8 @@ function fakeStore(initial: Settings | null = null) {
             ],
           },
         });
+      if (store.settingsRefused)
+        return json({ data: null, errors: [denied("metafieldsSet")] });
       const [mf] = opts!.variables!.metafields as {
         ownerId: string;
         value: string;
@@ -978,6 +1001,38 @@ describe("a chart's ease and stretch", () => {
     none();
   });
 
+  it("says Shopify refused this staff member, naming what saved and the access (403)", async () => {
+    store.chartWritesRefused = true;
+    const r = await send([
+      { id: TOPS, updatedAt: AT, ease: {}, stretch: "none" },
+    ]);
+    expect(r).toEqual({
+      status: 403,
+      body: {
+        error: { code: "access", message: METAOBJECTS },
+        saved: { settings: true, charts: [] },
+      },
+    });
+    expect(JSON.stringify(r.body)).not.toContain("metaobjectUpdate");
+    // Refused the settings too, nothing lands.
+    store.settingsRefused = true;
+    store.value = saved();
+    store.writes = 0;
+    const none = await post({
+      digest: store.digest,
+      edits: { fitFinder: { ...saved().fitFinder, askAge: false }, noFit: "x" },
+      charts: [],
+    });
+    expect(none).toEqual({
+      status: 403,
+      body: {
+        error: { code: "access", message: CHECK },
+        saved: { settings: false, charts: [] },
+      },
+    });
+    expect(store.writes).toBe(0);
+  });
+
   it("offers Try saving again, not Reload latest, when a chart changes after the settings landed", async () => {
     store.chartReadsFresh = 1; // the write's own read sees another tab's save
     const r = await send([
@@ -1223,6 +1278,41 @@ describe("a chart's ease and stretch", () => {
     expect(fitOf(store.charts[2] as Node)).toMatchObject({ stretch: "high" });
     expect(store.writes).toBe(1);
     expect(store.chartWrites).toBe(2);
+  });
+
+  it("names what saved when Shopify refused this staff member a chart, and the access to ask for", async () => {
+    await open();
+    await type(noFit(), "Message us.");
+    await type(ease(), "+1 in at bust");
+    store.chartWritesRefused = true;
+    await click("Save");
+    expect(banners()).toEqual([PARTIAL, UPGRADE]);
+    expect(lines()).toEqual([
+      "Saved: your fit finder settings.",
+      "Not saved: the ease and stretch for Women's tops, because your account can't edit charts. Your edits are still here.",
+      METAOBJECTS,
+    ]);
+    expect(ease().value).toBe("+1 in at bust");
+    store.chartWritesRefused = false;
+    await click("Try saving again");
+    expect(tops()).toMatchObject({ ease: { bust: 1 } });
+    expect(banners()).toEqual([UPGRADE]);
+  });
+
+  it("says the settings were refused when nothing saved, keeping the edits", async () => {
+    await open();
+    await type(noFit(), "Message us.");
+    store.settingsRefused = true;
+    await click("Save");
+    expect(banners()).toEqual([
+      "Your account can't save fit finder settings",
+      UPGRADE,
+    ]);
+    expect(text()).toContain(
+      "Shopify refused the save, so nothing changed for shoppers. Your edits are still here.",
+    );
+    expect(text()).toContain(CHECK);
+    expect(noFit().value).toBe("Message us.");
   });
 
   it("says only the plain words when nothing saved", async () => {

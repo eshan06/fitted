@@ -1,13 +1,17 @@
 // The popup font on the Appearance board: the Font select, then choose a file,
 // uploading, uploaded (Replace, Remove), not a font file, too large, and
-// didn't upload. The file is checked here and again by the route's action.
+// didn't upload, or refused for this staff member. The file is checked here and again by the route's action.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFetcher } from "react-router";
 import { FONT_MAX, FONT_WORDS, fileSize, fontType } from "../../lib/font-file";
 
 type Font = "theme" | { fileUrl: string };
-type Answer = { fileUrl?: string; fieldErrors?: Record<string, string> };
-type View = "choose" | "type" | "size" | "failed";
+type Answer = {
+  fileUrl?: string;
+  fieldErrors?: Record<string, string>;
+  error?: { code: string; message: string };
+};
+type View = "choose" | "type" | "size" | "failed" | "refused";
 // Files uploaded in this visit, by URL: their names and sizes outlast the
 // reload after a save. Otherwise the name comes from the URL.
 const uploaded = new Map<string, File>();
@@ -62,7 +66,7 @@ export function useFontUpload(
       setView(
         a.fieldErrors["popup.font"] === FONT_WORDS.size ? "size" : "type",
       );
-    else setView("failed");
+    else setView(a.error?.code === "access" ? "refused" : "failed");
     // `put` is new on every render; the check above keeps this to one run per answer.
   }, [saving, uploader.state, uploader.data, file, put, sentOver]);
 
@@ -149,10 +153,12 @@ export function useFontUpload(
       FONT_WORDS.size,
       add("Add font file"),
     );
-  else if (view === "failed")
+  else if (view === "failed" || view === "refused")
     box = alert(
       `${name} didn't upload`,
-      FONT_WORDS.failed,
+      view === "refused"
+        ? `Your account can't add files. ${uploader.data?.error?.message}`
+        : FONT_WORDS.failed,
       <s-button onClick={() => send(file!)}>Try again</s-button>,
     );
   else if (font !== "theme") {

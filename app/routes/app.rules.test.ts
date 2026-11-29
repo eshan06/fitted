@@ -1,6 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AdminApiError } from "../models/admin.server";
+import { AccessDeniedError, AdminApiError } from "../models/admin.server";
 import {
   RulesConflictError,
   RulesPlanError,
@@ -446,6 +446,27 @@ describe("saving display rules", () => {
       body: answer("shopify"),
     });
     expect(JSON.parse(logs[0])).toMatchObject({ shop: SHOP, detail: "[raw]" });
+    expect(m.startResolve).not.toHaveBeenCalled();
+  });
+
+  it("says Shopify refused this staff member the save, starting no resolve (403)", async () => {
+    m.saveRules.mockRejectedValue(
+      new AccessDeniedError(new Response(null, { status: 403 })),
+    );
+    expect(await result(post({ rules: rules(), digest: "d1" }))).toEqual({
+      status: 403,
+      body: {
+        error: {
+          code: "access",
+          message:
+            "Ask the store owner to check your account's access in Settings › Users.",
+        },
+      },
+    });
+    expect(JSON.parse(logs[0])).toMatchObject({
+      shop: SHOP,
+      detail: "HTTP 403",
+    });
     expect(m.startResolve).not.toHaveBeenCalled();
   });
 

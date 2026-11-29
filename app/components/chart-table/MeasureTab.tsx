@@ -12,6 +12,7 @@ import * as model from "./model";
 type Answer = {
   image?: { id: string; url: string; sig: string };
   fieldErrors?: { measureImage?: string };
+  error?: { code: string; message: string };
 };
 // Images seen in this visit, by Files id: their address and name outlast a
 // save's reload. A stored one's name comes from its address.
@@ -59,7 +60,7 @@ export function useMeasureImage(
     const left = unsaved.current;
     return () => left.forEach((_, id) => now.current.discard(id));
   }, []);
-  const [view, setView] = useState<"type" | "failed" | null>(null);
+  const [view, setView] = useState<"type" | "failed" | "refused" | null>(null);
   const [file, setFile] = useState<File>();
   const sending =
     uploader.state !== "idle" && !!sentOver.current && !sentOver.current.drop;
@@ -76,7 +77,14 @@ export function useMeasureImage(
       shown.set(a.image.id, { url: a.image.url, name: file.name });
       unsaved.current.set(a.image.id, a.image.sig);
       now.current.swap(a.image.id);
-    } else setView(a.fieldErrors?.measureImage ? "type" : "failed");
+    } else
+      setView(
+        a.fieldErrors?.measureImage
+          ? "type"
+          : a.error?.code === "access"
+            ? "refused"
+            : "failed",
+      );
   }, [uploader.state, uploader.data, file]);
 
   // ponytail: an image over 20 MB shows "didn't upload" until its own state is drawn.
@@ -128,10 +136,12 @@ export function useMeasureImage(
       "Save it as one and add it again.",
       add("Try again"),
     );
-  else if (view === "failed")
+  else if (view === "failed" || view === "refused")
     box = alert(
       `${file?.name} didn't upload`,
-      "Shopify didn't answer, so the chart has no drawing yet.",
+      view === "refused"
+        ? `Your account can't add files. ${uploader.data?.error?.message}`
+        : "Shopify didn't answer, so the chart has no drawing yet.",
       <s-button onClick={() => pick(file)}>Try again</s-button>,
     );
   else if (image)

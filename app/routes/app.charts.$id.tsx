@@ -18,10 +18,12 @@ import {
 import { authenticate } from "../shopify.server";
 import {
   type Admin,
+  AccessDeniedError,
   AdminApiError,
   canReadProducts,
   pricingPlansUrl,
 } from "../models/admin.server";
+import { accessLine, refused } from "../models/access.server";
 import { discardImage, readFile, uploadImage } from "../models/files.server";
 import { IMAGE_MAX, imageType } from "../lib/image-file";
 import {
@@ -169,6 +171,7 @@ async function upload(request: Request, admin: Admin, shop: string) {
   } catch (err) {
     if (!(err instanceof AdminApiError)) throw err;
     logShopifyError(shop, err);
+    if (err instanceof AccessDeniedError) return refused(err, "edit", "it");
     return fail(
       502,
       "upload",
@@ -205,6 +208,7 @@ async function discard(request: Request, admin: Admin, shop: string) {
   } catch (err) {
     if (!(err instanceof AdminApiError)) throw err;
     logShopifyError(shop, err);
+    if (err instanceof AccessDeniedError) return refused(err, "delete", "it");
     return fail(502, "shopify", "Shopify didn't delete the image.");
   }
 }
@@ -342,6 +346,16 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     } catch (err) {
       if (!(err instanceof AdminApiError)) throw err;
       logShopifyError(session.shop, err);
+      // Its message is only the access line: the banner says the edits saved.
+      if (err instanceof AccessDeniedError)
+        return data(
+          {
+            error: { code: "access", message: accessLine(err) },
+            updatedAt: saved.updatedAt,
+            ...history,
+          },
+          { status: 403 },
+        );
       return still(502, "status", "Change its status and save again.");
     }
     // Every product follows, `auto: false` charts included (§6).
@@ -355,6 +369,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     if (err instanceof ChartNotFoundError) throw notFound();
     if (!(err instanceof AdminApiError)) throw err;
     logShopifyError(session.shop, err);
+    if (err instanceof AccessDeniedError) return refused(err);
     return fail(
       502,
       "shopify",

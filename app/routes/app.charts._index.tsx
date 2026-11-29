@@ -11,10 +11,12 @@ import {
 import { authenticate } from "../shopify.server";
 import {
   type Admin,
+  AccessDeniedError,
   AdminApiError,
   canReadProducts,
   pricingPlansUrl,
 } from "../models/admin.server";
+import { refused } from "../models/access.server";
 import {
   ChartNotFoundError,
   chartPages,
@@ -141,6 +143,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     if (!(err instanceof ChartNotFoundError)) {
       if (!(err instanceof AdminApiError)) throw err;
       logShopifyError(session.shop, err);
+      // Refused before anything was deleted, so no products move.
+      if (err instanceof AccessDeniedError) return refused(err, "delete");
       // The delete may have landed with its answer lost: resolving is harmless either way.
       if (deleting) resolve();
       return fail(
@@ -408,6 +412,7 @@ function DeleteChart({
       : answer && "fieldErrors" in answer
         ? answer.fieldErrors.id
         : null;
+  const refusal = answer && "error" in answer && answer.error.code === "access";
   const n = target?.products;
   return (
     <s-modal
@@ -417,8 +422,23 @@ function DeleteChart({
     >
       <s-stack gap="base">
         {failed && (
-          <s-banner tone="critical" heading="We couldn't delete this chart">
-            <s-paragraph>{failed}</s-paragraph>
+          <s-banner
+            tone="critical"
+            heading={
+              refusal
+                ? "Your account can't delete charts"
+                : "We couldn't delete this chart"
+            }
+          >
+            {refusal && (
+              <s-paragraph>
+                Shopify refused, so the chart is still in your store and on its
+                products.
+              </s-paragraph>
+            )}
+            <s-paragraph>
+              {refusal ? <strong>{failed}</strong> : failed}
+            </s-paragraph>
           </s-banner>
         )}
         <s-paragraph>

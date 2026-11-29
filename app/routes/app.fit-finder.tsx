@@ -15,9 +15,11 @@ import { SaveBar } from "@shopify/app-bridge-react";
 import { authenticate } from "../shopify.server";
 import {
   type Admin,
+  AccessDeniedError,
   AdminApiError,
   pricingPlansUrl,
 } from "../models/admin.server";
+import { accessLine } from "../models/access.server";
 import {
   ChartConflictError,
   ChartNotFoundError,
@@ -79,6 +81,11 @@ const COPY: Record<string, string[]> = {
     "Fit finder settings changed since you opened them",
     "Your edits weren't saved, so nothing was overwritten.",
     "**Reload latest shows the newest settings and discards your edits.",
+  ],
+  // The line that names the access to ask for is the action's message.
+  access: [
+    "Your account can't save fit finder settings",
+    "Shopify refused the save, so nothing changed for shoppers. Your edits are still here.",
   ],
   shopify: [
     "Your fit finder changes weren't saved",
@@ -206,6 +213,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const saved = { settings: false, charts: [] as string[] };
   const failed = (err: Error) => {
     log(session.shop, err);
+    if (err instanceof AccessDeniedError)
+      return data(
+        { error: { code: "access", message: accessLine(err) }, saved },
+        { status: 403 },
+      );
     return data({ ...refusal("shopify"), saved }, { status: 502 });
   };
   try {
@@ -673,9 +685,20 @@ function Editor({
             <strong>Saved:</strong> {partWords(done, loaded.charts)}.
           </s-paragraph>
           <s-paragraph>
-            <strong>Not saved:</strong> {partWords(left, loaded.charts)}. Your
-            edits are still here.
+            <strong>Not saved:</strong> {partWords(left, loaded.charts)}
+            {/* Settings save first, so only charts are left after a refusal. */}
+            {code === "access" && ", because your account can't edit charts"}.
+            Your edits are still here.
           </s-paragraph>
+          {code === "access" && (
+            <s-paragraph>
+              <strong>{notice?.error?.message}</strong>
+            </s-paragraph>
+          )}
+          {button("Try saving again", save)}
+        </Banner>
+      ) : code === "access" ? (
+        <Banner copy={[...COPY.access, `**${notice?.error?.message}`]}>
           {button("Try saving again", save)}
         </Banner>
       ) : (
