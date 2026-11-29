@@ -45,7 +45,10 @@ async function planCheck(shop: string): Promise<PlanCheck> {
     // A check still running when the stream must close (entry.server.tsx) is
     // asked for again after load; the check itself carries on.
     state = await Promise.race([getPlan(shop), sleep(SHOW_WITHIN_MS)]);
-    if (state && !state.checkFailed) return { ...state, confirmed: null };
+    // No date for a confirmed plan, nor for the database line, which gives
+    // none: no second read of a database that just failed.
+    if (state && (!state.checkFailed || state.databaseFailed))
+      return { ...state, confirmed: null };
     const last = await lastConfirmedPlan(shop);
     const confirmed =
       last.at?.toLocaleDateString("en-US", {

@@ -81,6 +81,17 @@ describe("admin shell", () => {
     expect(m.lastConfirmedPlan).toHaveBeenCalledExactlyOnceWith(SHOP);
   });
 
+  it("reads no date from the database when the database failed the check", async () => {
+    const state = { plan: "standard", checkFailed: true, databaseFailed: true };
+    m.getPlan.mockResolvedValue(state);
+
+    await expect((await load()).plan).resolves.toEqual({
+      ...state,
+      confirmed: null,
+    });
+    expect(m.lastConfirmedPlan).not.toHaveBeenCalled();
+  });
+
   // React Router rejects what's still pending at entry.server.tsx's streamTimeout.
   it("hands a check still running after 4 seconds on to the follow-up, with the last confirmed plan", async () => {
     vi.useFakeTimers();
