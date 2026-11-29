@@ -1,6 +1,6 @@
 // Home's size guide stats (ARCHITECTURE §12), from the shop's events in the
 // app database. Chart ids come from shoppers' browsers, so Home counts only
-// the ones that are the shop's charts.
+// the shop's own charts, filtered here so made-up ids never reach Node.
 import db from "../db.server";
 
 const DAY = 86_400_000;
@@ -13,14 +13,21 @@ export class StatsError extends Error {
   }
 }
 
-/** Size guide opens per chart id over the 30 days before now. */
-export async function opensByChart(shop: string, now = Date.now()) {
+/** Size guide opens per chart, for these chart ids, over the 30 days before now. */
+// ponytail: scans the shop's last 30 days of events (600,000 at most, at the
+// daily cap); an index on (shop, chartId, createdAt) if Home slows.
+export async function opensByChart(
+  shop: string,
+  chartIds: string[],
+  now = Date.now(),
+) {
   try {
     const rows = await db.event.groupBy({
       by: ["chartId"],
       where: {
         shop,
         type: "open",
+        chartId: { in: chartIds },
         createdAt: { gte: new Date(now - 30 * DAY) },
       },
       _count: { _all: true },

@@ -719,12 +719,12 @@ describe("Find my size beside the theme's product form", () => {
 
 describe("Find my size's events (§12)", () => {
   // A block that names its chart and product, as the snippet prints it.
-  const block = () => {
+  const block = (handle = "c-tops000001") => {
     const el = document.body.appendChild(document.createElement("div"));
     el.className = "fitted-guide";
     el.dataset.chart = "gid://shopify/Metaobject/1301";
     el.dataset.product = "gid://shopify/Product/8812";
-    el.dataset.chartHandle = "c-tops000001";
+    if (handle) el.dataset.chartHandle = handle;
     return open(data(), el.appendChild(document.createElement("div")));
   };
   const sent = (beacon: { mock: { calls: unknown[][] } }) =>
@@ -779,6 +779,20 @@ describe("Find my size's events (§12)", () => {
         ["event", "fitted_fit_result", params],
         ["event", "fitted_fit_result", params],
       ]);
+    } finally {
+      delete w.gtag;
+    }
+  });
+
+  it("tells only Fitted, not the store's analytics, from a block without the chart's handle", () => {
+    const beacon = vi.spyOn(navigator, "sendBeacon").mockReturnValue(true);
+    const w = window as Window & { gtag?: unknown };
+    const gtag = vi.fn();
+    w.gtag = gtag;
+    try {
+      answer(block(""), { q1: "35.5", q2: "m", q3: "regular" });
+      expect(sent(beacon).map((e) => e.type)).toEqual(["open", "fit_result"]);
+      expect(gtag).not.toHaveBeenCalled();
     } finally {
       delete w.gtag;
     }

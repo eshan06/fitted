@@ -327,6 +327,7 @@ describe.runIf(hasDatabase)("the app database on Postgres", () => {
     const otherShop = newShop();
     const tops = "gid://shopify/Metaobject/1301";
     const shoes = "gid://shopify/Metaobject/1302";
+    const madeUp = "gid://shopify/Metaobject/9999"; // not one of the shop's
     const at = (chartId: string, daysOld: number, type = "open") => ({
       ...event(shop, daysOld),
       chartId,
@@ -340,17 +341,19 @@ describe.runIf(hasDatabase)("the app database on Postgres", () => {
         at(tops, 30.1), // older than 30 days
         at(tops, 0, "fit_result"),
         at(shoes, 0, "add_to_cart"),
+        at(madeUp, 0),
         event(otherShop),
       ],
     });
 
-    expect(await opensByChart(shop)).toEqual(
+    expect(await opensByChart(shop, [tops, shoes])).toEqual(
       new Map([
         [tops, 2],
         [shoes, 1],
       ]),
     );
-    expect(await opensByChart(newShop())).toEqual(new Map());
+    expect(await opensByChart(shop, [])).toEqual(new Map());
+    expect(await opensByChart(newShop(), [tops])).toEqual(new Map());
   });
 
   it("deletes size guide events over 90 days old with the job checks", async () => {

@@ -67,18 +67,16 @@ async function loadHome(
   try {
     const charts: StoredChart[] = [];
     for await (const page of chartPages(admin)) charts.push(...page);
+    const ids = charts.map((c) => c.id);
     const [counts, coverage, plansUrl, opened] = await Promise.all([
-      countChartProducts(
-        admin,
-        charts.map((c) => c.id),
-      ),
+      countChartProducts(admin, ids),
       productCoverage(admin),
       pricingPlansUrl(admin, shop),
-      opensByChart(shop),
+      // Only the shop's charts count: the ids come from shoppers' browsers (§12).
+      opensByChart(shop, ids),
     ]);
     const live = charts.filter((c) => c.status === "ACTIVE");
     const active = live.length;
-    // Only the shop's charts count: the ids come from shoppers' browsers (§12).
     const opens = (c: StoredChart) => opened.get(c.id) ?? 0;
     const name = (c: StoredChart) => c.name || "Untitled chart";
     const top = charts.reduce<StoredChart | null>(

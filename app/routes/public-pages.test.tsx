@@ -74,6 +74,13 @@ describe("privacy policy", () => {
     expect(policy).toContain("words and your size guide’s custom text");
   });
 
+  it("names where the guide's events go in the store's own analytics, and what they carry (§12)", () => {
+    expect(policy).toContain(
+      "If your store uses Google Analytics, Google Tag Manager or pixels in Shopify’s customer events",
+    );
+    expect(policy).toContain("with only the chart’s code name");
+  });
+
   it("says fit finder answers never leave the browser (§10)", () => {
     expect(policy).toContain("are never sent to us or anyone else");
     expect(policy).toContain("Fitted stores no personal data about shoppers");

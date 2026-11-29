@@ -188,7 +188,11 @@ describe("loading Home", () => {
       opens: 0,
       top: null,
     });
-    expect(m.opensByChart).toHaveBeenCalledExactlyOnceWith(SHOP);
+    // Only the shop's own charts, as the store lists them.
+    expect(m.opensByChart).toHaveBeenCalledExactlyOnceWith(
+      SHOP,
+      [1, 2, 3].map((n) => `gid://shopify/Metaobject/${n}`),
+    );
     expect(m.authenticate).toHaveBeenCalledOnce();
     // Never the check itself, which the shell streams and settles.
     expect(m.lastConfirmedPlan).toHaveBeenCalledExactlyOnceWith(SHOP);
@@ -223,6 +227,23 @@ describe("loading Home", () => {
       ["Untitled chart", 1102],
       ["Chart 1", 40],
     ]);
+  });
+
+  it("counts every chart's opens, not only the five charts it shows", async () => {
+    // Chart 1 has the fewest products, so "Your charts" leaves it out.
+    m.chartPages.mockReturnValue(
+      pages([1, 2, 3, 4, 5, 6].map((n) => stored(n, "ACTIVE"))),
+    );
+    m.opensByChart.mockResolvedValue(
+      new Map([
+        ["gid://shopify/Metaobject/1", 900],
+        ["gid://shopify/Metaobject/6", 100],
+      ]),
+    );
+    const home = (await (await load()).home) as Ok;
+    expect(home.rows.map((r) => r.name)).not.toContain("Chart 1");
+    expect(home.opens).toBe(1000);
+    expect(home.top).toEqual({ name: "Chart 1", opens: 900 });
   });
 
   it("answers a failed stats read with the error state, logging only the database error's name", async () => {
