@@ -1299,6 +1299,23 @@ describe("a chart's ease and stretch", () => {
     expect(banners()).toEqual([UPGRADE]);
   });
 
+  it("doesn't blame charts when Shopify refused the settings after a chart saved", async () => {
+    await open();
+    await type(ease(), "+1 in at bust");
+    await type(picked(), BOTTOMS);
+    await type(labelled("Stretch"), "high");
+    store.chartWritesMax = 1; // Women's tops lands, Women's bottoms doesn't
+    await click("Save");
+    await type(noFit(), "Message us.");
+    store.settingsRefused = true;
+    await click("Try saving again");
+    expect(lines()).toEqual([
+      "Saved: the ease and stretch for Women's tops.",
+      "Not saved: your fit finder settings, and the ease and stretch for Women's bottoms. Your edits are still here.",
+      CHECK,
+    ]);
+  });
+
   it("says the settings were refused when nothing saved, keeping the edits", async () => {
     await open();
     await type(noFit(), "Message us.");
