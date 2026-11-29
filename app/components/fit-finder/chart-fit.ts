@@ -16,7 +16,7 @@ export type FitChart = {
   updatedAt: string;
   name: string;
   unit: "in" | "cm";
-  table: Table;
+  table: Table & { merges?: { row: string; col: string; rows: number }[] };
   fit: Fit;
   words: Record<string, string>;
 };
@@ -42,6 +42,22 @@ const label = (c: FitChart, col: string) =>
   c.words[`${c.table.id}.${col}`] || col;
 export const size = (c: FitChart, row: string) =>
   c.words[`${c.table.id}.${row}.${c.table.columns[0].id}`] || row;
+
+// The words as the storefront's form shows them (§10): blank where the chart
+// has none, never an id, so the preview shows what shoppers see.
+const said = (c: FitChart, k: string) => c.words[k] ?? "";
+const shopperLabel = (c: FitChart, col: string) =>
+  said(c, `${c.table.id}.${col}`);
+// A merge in the size column gives every row it covers the merge's word.
+export function shopperSize(c: FitChart, row: string) {
+  const { id, columns, rows, merges = [] } = c.table;
+  const at = (r: string) => rows.findIndex((x) => x.id === r);
+  const i = at(row);
+  const m = merges.find(
+    (x) => x.col === columns[0].id && i >= at(x.row) && i < at(x.row) + x.rows,
+  );
+  return said(c, `${id}.${m?.row ?? row}.${columns[0].id}`);
+}
 const measures = (c: FitChart) =>
   c.table.columns.flatMap((col) =>
     col.kind === "measure" ? [{ id: col.id, unit: col.unit ?? c.unit }] : [],
@@ -170,7 +186,7 @@ export function sampleAnswers(c: FitChart): Answers {
 export function formFields(c: FitChart, answers: Answers) {
   const qs = c.fit.questions;
   const cols = qs.flatMap((q) =>
-    q.kind === "measure" ? [label(c, q.col).toLowerCase()] : [],
+    q.kind === "measure" ? [shopperLabel(c, q.col).toLowerCase()] : [],
   );
   // The storefront's fine print under the usual size when no measurement is required.
   const noTape =
@@ -179,6 +195,7 @@ export function formFields(c: FitChart, answers: Answers) {
       : "";
   return qs.map((q) => {
     const a = answers[q.id];
+    const w = said(c, `fit.${q.id}`);
     if (q.kind === "fit" || q.kind === "choice") {
       const options =
         q.kind === "fit"
@@ -187,19 +204,19 @@ export function formFields(c: FitChart, answers: Answers) {
               on: o.toLowerCase() === a,
             }))
           : q.options.map((o) => ({
-              label: c.words[`fit.${q.id}.${o.id}`] || o.id,
+              label: said(c, `fit.${q.id}.${o.id}`),
               on: o.id === a,
             }));
-      return { words: words(c, q), options };
+      return { words: w, options };
     }
     if (q.kind === "usual_size")
       return {
-        words: words(c, q),
-        value: typeof a === "string" ? size(c, a) : "",
+        words: w,
+        value: typeof a === "string" ? shopperSize(c, a) : "",
         note: noTape,
       };
     return {
-      words: q.optional ? `${words(c, q)} (optional)` : words(c, q),
+      words: q.optional ? `${w} (optional)` : w,
       value: typeof a === "object" ? `${a.value} ${a.unit}` : "",
     };
   });
@@ -210,11 +227,11 @@ export function formFields(c: FitChart, answers: Answers) {
 // fit, so the fit-moved reasons never show here.
 export function reasonText(c: FitChart, { reason }: FitResult) {
   const v = reason.values;
-  const s = (k: string) => size(c, String(v[k]));
+  const s = (k: string) => shopperSize(c, String(v[k]));
   const col = String(v.col);
   const ease = c.fit.ease[col];
   const unit = measures(c).find((m) => m.id === col)?.unit;
-  const m = `Your ${v.value} ${v.unit} ${label(c, col).toLowerCase()}${ease ? ` with ${round2(ease)} ${unit} of ease` : ""}`;
+  const m = `Your ${v.value} ${v.unit} ${shopperLabel(c, col).toLowerCase()}${ease ? ` with ${round2(ease)} ${unit} of ease` : ""}`;
   const fit = v.fit ? `, and you like a ${v.fit} fit` : "";
   // Past the size's own top value, only the stretch held it (§10).
   const cell = c.table.rows.find((r) => r.id === v.size)?.cells[col];

@@ -9,7 +9,7 @@ import {
   parseEase,
   reasonText,
   sampleAnswers,
-  size,
+  shopperSize,
 } from "./chart-fit";
 
 export function ShopperPreview(props: {
@@ -29,6 +29,7 @@ export function ShopperPreview(props: {
   const fit = { ...c.fit, ease, stretch: own.stretch };
   const result = findSize({ unit: c.unit, tables: [c.table], fit }, answers);
   const why = reasonText({ ...c, fit }, result);
+  const picked = result.row === null ? "" : shopperSize(c, result.row);
   return (
     <aside className="card shopper" aria-label="Shopper preview">
       <div className="row">
@@ -70,9 +71,10 @@ export function ShopperPreview(props: {
         ) : (
           <>
             <strong>Your size</strong>
-            <span className="size">{size(c, result.row)}</span>
+            <span className="size">{picked}</span>
             {why && <span>{why}</span>}
-            <span className="cart">Select {size(c, result.row)}</span>
+            {/* The storefront offers no Select for a size with no words. */}
+            {picked && <span className="cart">Select {picked}</span>}
           </>
         )}
       </div>

@@ -258,7 +258,8 @@ group("what shoppers see", () => {
       {
         words: "Which best describes your shoulders?",
         options: [
-          { label: "a", on: false },
+          // No words, so blank as on the storefront, never the id.
+          { label: "", on: false },
           { label: "Broad", on: true },
         ],
       },
