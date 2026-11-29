@@ -81,6 +81,17 @@ describe("admin shell", () => {
     expect(m.lastConfirmedPlan).toHaveBeenCalledExactlyOnceWith(SHOP);
   });
 
+  it("reads no date from the database when the database failed the check", async () => {
+    const state = { plan: "standard", checkFailed: true, databaseFailed: true };
+    m.getPlan.mockResolvedValue(state);
+
+    await expect((await load()).plan).resolves.toEqual({
+      ...state,
+      confirmed: null,
+    });
+    expect(m.lastConfirmedPlan).not.toHaveBeenCalled();
+  });
+
   // React Router rejects what's still pending at entry.server.tsx's streamTimeout.
   it("hands a check still running after 4 seconds on to the follow-up, with the last confirmed plan", async () => {
     vi.useFakeTimers();
@@ -334,6 +345,31 @@ describe("the shell's screen", () => {
       "Shopify didn't answer. Until it does, you keep Free and nothing is switched off.",
     );
   });
+
+  // #191: no date, as drawn: the plan is the one Fitted last read.
+  it.each([
+    ["standard", "Standard"],
+    ["free", "Free"], // none read since Fitted started
+  ])(
+    "names Fitted's database, not Shopify, when the database failed the check on %s",
+    async (plan, name) => {
+      m.getPlan.mockResolvedValue({
+        plan,
+        checkFailed: true,
+        databaseFailed: true,
+      });
+      m.lastConfirmedPlan.mockResolvedValue({
+        plan,
+        at: new Date("2026-11-17T09:00:00Z"),
+      });
+      const el = await show();
+
+      expect(banner(el)?.textContent).toContain(
+        `Fitted's database didn't answer. Until it does, you keep ${name} and nothing is switched off.`,
+      );
+      expect(button(el, "Try again")).toBeDefined();
+    },
+  );
 });
 
 // #193: a screen loads with the last confirmed plan, and the shell settles a
@@ -436,6 +472,20 @@ describe("settling a check after load", () => {
     );
     expect(el.textContent).toContain("On standard");
     expect(screenLoads).toBe(1);
+  });
+
+  it("names the database when the check it asked again for failed there", async () => {
+    slowCheck({ plan: "standard", checkFailed: true, databaseFailed: true });
+    m.lastConfirmedPlan.mockResolvedValue({
+      plan: "standard",
+      at: new Date("2026-11-17T09:00:00Z"),
+    });
+    const el = await show(at("standard"));
+
+    await wait(6_000);
+    expect(banner(el)?.textContent).toContain(
+      "Fitted's database didn't answer. Until it does, you keep Standard and nothing is switched off.",
+    );
   });
 
   it("reloads a screen that loaded with another plan once the check settles", async () => {

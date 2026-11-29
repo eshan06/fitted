@@ -724,7 +724,7 @@ describe("when the database can't give the plan", () => {
     await openInShell();
     await settle();
     expect(planBanner()?.textContent).toContain(
-      "Shopify didn't answer. Until it does, you keep Free and nothing is switched off.",
+      "Fitted's database didn't answer. Until it does, you keep Free and nothing is switched off.",
     );
     expect(banners()).toContain(UPGRADE.replace("Standard", "Free"));
     await type(noFit(), "Mine");
@@ -733,15 +733,13 @@ describe("when the database can't give the plan", () => {
     const screenReads = m.lastConfirmedPlan.mock.calls.length;
     await click(planBanner()!.querySelector("s-button") as HTMLElement);
     // The re-check, then the shell's check and the screen's load again: the
-    // screen reads the last confirmed plan, and the shell the banner's date.
+    // screen reads the last confirmed plan; the shell reads no date for the
+    // database line.
     expect(m.getPlan.mock.calls.slice(reads)).toEqual([
       [SHOP, { recheck: true }],
       [SHOP],
     ]);
-    expect(m.lastConfirmedPlan.mock.calls.slice(screenReads)).toEqual([
-      [SHOP],
-      [SHOP],
-    ]);
+    expect(m.lastConfirmedPlan.mock.calls.slice(screenReads)).toEqual([[SHOP]]);
     expect(planBanner()).not.toBeNull();
     expect(text()).not.toContain("didn't load");
     expect(noFit().value).toBe("Mine");

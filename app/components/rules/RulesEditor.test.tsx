@@ -981,7 +981,7 @@ describe("when the database can't give the plan", () => {
     const plan = () =>
       document.querySelector('s-banner[heading="Couldn\'t check your plan"]');
     expect(plan()?.textContent).toContain(
-      "Shopify didn't answer. Until it does, you keep Free and nothing is switched off.",
+      "Fitted's database didn't answer. Until it does, you keep Free and nothing is switched off.",
     );
     expect(document.querySelector("h2")?.textContent).toBe("Women's tops");
     await act(async () =>

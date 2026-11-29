@@ -45,7 +45,10 @@ async function planCheck(shop: string): Promise<PlanCheck> {
     // A check still running when the stream must close (entry.server.tsx) is
     // asked for again after load; the check itself carries on.
     state = await Promise.race([getPlan(shop), sleep(SHOW_WITHIN_MS)]);
-    if (state && !state.checkFailed) return { ...state, confirmed: null };
+    // No date for a confirmed plan, nor for the database line, which gives
+    // none: no second read of a database that just failed.
+    if (state && (!state.checkFailed || state.databaseFailed))
+      return { ...state, confirmed: null };
     const last = await lastConfirmedPlan(shop);
     const confirmed =
       last.at?.toLocaleDateString("en-US", {
@@ -192,7 +195,12 @@ const PLAN_NAMES: Record<Plan, string> = {
 };
 
 // The canvas's "Couldn't check plan" state, on every admin page.
-function PlanCheckBanner({ plan, checkFailed, confirmed }: PlanCheck) {
+function PlanCheckBanner({
+  plan,
+  checkFailed,
+  databaseFailed,
+  confirmed,
+}: PlanCheck) {
   const fetcher = useFetcher();
   // The screen's own s-page, whose supplemental-start slot puts a banner above
   // its content, as drawn. undefined until looked for; null if it has none.
@@ -208,8 +216,11 @@ function PlanCheckBanner({ plan, checkFailed, confirmed }: PlanCheck) {
     return () => changes.disconnect();
   }, [checkFailed]);
   if (!checkFailed || page === undefined) return null;
-  // A plan never confirmed has no date to give.
-  const since = confirmed ? ` (last confirmed ${confirmed})` : "";
+  // A plan never confirmed has no date to give, and the database line, as
+  // drawn, gives none: its plan is the one Fitted last read.
+  const since =
+    confirmed && !databaseFailed ? ` (last confirmed ${confirmed})` : "";
+  const who = databaseFailed ? "Fitted's database" : "Shopify";
   const banner = (
     <s-banner
       slot="supplemental-start"
@@ -217,7 +228,7 @@ function PlanCheckBanner({ plan, checkFailed, confirmed }: PlanCheck) {
       heading="Couldn't check your plan"
     >
       <s-paragraph>
-        {`Shopify didn't answer. Until it does, you keep ${PLAN_NAMES[plan]}${since} and nothing is switched off.`}
+        {`${who} didn't answer. Until it does, you keep ${PLAN_NAMES[plan]}${since} and nothing is switched off.`}
       </s-paragraph>
       <s-button
         slot="secondary-actions"

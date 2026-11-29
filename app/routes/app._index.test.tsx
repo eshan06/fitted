@@ -786,7 +786,7 @@ describe("when the database can't give the plan", () => {
     ];
     expect(headings()).toEqual(shown);
     expect(el.textContent).toContain(
-      "Shopify didn't answer. Until it does, you keep Free and nothing is switched off.",
+      "Fitted's database didn't answer. Until it does, you keep Free and nothing is switched off.",
     );
     expect(el.textContent).toContain("Chart 1");
 
@@ -798,15 +798,12 @@ describe("when the database can't give the plan", () => {
     await act(async () => retry.click());
     await act(() => new Promise((r) => setTimeout(r, 10)));
     // The re-check, then the shell's check and Home's load again: Home reads
-    // the last confirmed plan, and the shell the banner's date.
+    // the last confirmed plan; the shell reads no date for the database line.
     expect(m.getPlan.mock.calls.slice(reads)).toEqual([
       [SHOP, { recheck: true }],
       [SHOP],
     ]);
-    expect(m.lastConfirmedPlan.mock.calls.slice(homeReads)).toEqual([
-      [SHOP],
-      [SHOP],
-    ]);
+    expect(m.lastConfirmedPlan.mock.calls.slice(homeReads)).toEqual([[SHOP]]);
     expect(headings()).toEqual(shown);
     expect(el.textContent).toContain("Chart 1");
   });
