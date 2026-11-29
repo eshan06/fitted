@@ -379,16 +379,17 @@ describe("size guide Liquid", () => {
     );
   });
 
-  it("names the chart and product for guide.js's events, except in the theme editor (§12)", () => {
+  it("names the chart, product and chart handle for guide.js's events, except in the theme editor (§12)", () => {
     expect(guide).toContain(
       [
         "{%- unless request.design_mode %}",
         'data-chart="gid://shopify/Metaobject/{{ chart.system.id | escape }}"',
         'data-product="gid://shopify/Product/{{ p.id | escape }}"',
+        'data-chart-handle="{{ chart.system.handle | escape }}"',
         "{%- endunless %}",
       ].join("\n  "),
     );
-    expect(guide.match(/data-(chart|product)=/g)).toHaveLength(2);
+    expect(guide.match(/data-(chart|product|chart-handle)=/g)).toHaveLength(3);
   });
 
   it("prints Fitted's styles inert for the loader to add, as app/lib/guide-css.ts has them (§9)", () => {

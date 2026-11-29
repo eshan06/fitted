@@ -724,6 +724,7 @@ describe("Find my size's events (§12)", () => {
     el.className = "fitted-guide";
     el.dataset.chart = "gid://shopify/Metaobject/1301";
     el.dataset.product = "gid://shopify/Product/8812";
+    el.dataset.chartHandle = "c-tops000001";
     return open(data(), el.appendChild(document.createElement("div")));
   };
   const sent = (beacon: { mock: { calls: unknown[][] } }) =>
@@ -763,10 +764,35 @@ describe("Find my size's events (§12)", () => {
     ).toBe(true);
   });
 
+  it("tells the store's gtag each new result too, with only the chart's handle", () => {
+    vi.spyOn(navigator, "sendBeacon").mockReturnValue(true);
+    const w = window as Window & { gtag?: unknown };
+    const gtag = vi.fn();
+    w.gtag = gtag;
+    try {
+      const root = block();
+      answer(root, { q1: "35.5", q2: "m", q3: "regular" });
+      type(root, "q1", "50"); // nothing fits: a result unlike the last
+      const params = { chart_handle: "c-tops000001" };
+      expect(gtag.mock.calls).toEqual([
+        ["event", "fitted_open", params],
+        ["event", "fitted_fit_result", params],
+        ["event", "fitted_fit_result", params],
+      ]);
+    } finally {
+      delete w.gtag;
+    }
+  });
+
   it("sends nothing from a guide that names no chart, as in the admin preview", () => {
     const beacon = vi.spyOn(navigator, "sendBeacon").mockReturnValue(true);
+    const w = window as Window & { gtag?: unknown };
+    const gtag = vi.fn();
+    w.gtag = gtag;
     answer(open(data()), { q1: "35.5", q2: "m", q3: "regular" });
+    delete w.gtag;
     expect(beacon).not.toHaveBeenCalled();
+    expect(gtag).not.toHaveBeenCalled();
   });
 
   it("tells nothing for answers another product left, until the shopper changes one", () => {
@@ -1023,7 +1049,7 @@ describe("Find my size's Add to cart", () => {
           `<input type="radio" name="Size-1" value="${s}"${s === "M" ? " checked" : ""}>`,
       )
       .join("");
-    document.body.innerHTML = `<div class="shopify-section"><div>${sizes}<form action="/cart/add" class="installment"><input type="hidden" name="id" value="103"></form><form action="/cart/add" class="product">${form}</form><div class="fitted-guide" data-chart="gid://shopify/Metaobject/1301" data-product="gid://shopify/Product/8812"><dialog><div class="fitted-body"></div></dialog></div></div></div>`;
+    document.body.innerHTML = `<div class="shopify-section"><div>${sizes}<form action="/cart/add" class="installment"><input type="hidden" name="id" value="103"></form><form action="/cart/add" class="product">${form}</form><div class="fitted-guide" data-chart="gid://shopify/Metaobject/1301" data-product="gid://shopify/Product/8812" data-chart-handle="c-tops000001"><dialog><div class="fitted-body"></div></dialog></div></div></div>`;
     document.querySelector("dialog")!.showModal();
     const root = document.querySelector<HTMLElement>(".fitted-body")!;
     return open(data({}, { variants: sized, ...over }), root);
@@ -1094,6 +1120,24 @@ describe("Find my size's Add to cart", () => {
         size: "l",
       },
     ]);
+  });
+
+  it("tells the store's gtag about the add too, with only the chart's handle", () => {
+    const w = window as Window & { gtag?: unknown };
+    const gtag = vi.fn();
+    w.gtag = gtag;
+    try {
+      const root = page();
+      submitted();
+      answer(root, { q1: "35.5", q2: "m", q3: "regular" });
+      gtag.mockClear();
+      act(root)!.click();
+      expect(gtag.mock.calls).toEqual([
+        ["event", "fitted_add_to_cart", { chart_handle: "c-tops000001" }],
+      ]);
+    } finally {
+      delete w.gtag;
+    }
   });
 
   it("adds the variant with that size and the form's other options, though the theme hasn't updated its id yet", () => {

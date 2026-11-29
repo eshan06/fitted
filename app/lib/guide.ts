@@ -253,22 +253,48 @@ const systemOf = (country: string) =>
 const FORM = 'form[action*="/cart/add"]';
 let ids = 0; // numbers each Find my size, for its elements' ids
 
+// What the store's own analytics may have on the page (§12).
+type StoreTags = {
+  gtag?: (...args: unknown[]) => void;
+  dataLayer?: unknown[];
+  Shopify?: { analytics?: { publish?: (name: string, data: object) => void } };
+};
+
 /**
  * Tells Fitted what the shopper did in the guide (ARCHITECTURE §12): the type,
  * the chart and product ids the block's snippet printed, and a fit result's
  * size row id, never anything about the shopper. Sent once, never retried,
- * and not at all without those ids, as in the admin preview.
+ * and not at all without those ids, as in the admin preview. The store's own
+ * analytics hear it too, where the store has them: its gtag, else its data
+ * layer, and Shopify's customer events for its pixels, with the chart's
+ * handle alone, so the store's consent setup applies.
  */
 function track(root: HTMLElement, type: string, size?: string) {
   const ids = root.closest<HTMLElement>(".fitted-guide")?.dataset;
   if (!ids?.chart || !ids.product) return;
-  const { chart, product } = ids;
+  const { chart, product, chartHandle } = ids;
   try {
     const id = crypto.randomUUID();
     const event = JSON.stringify({ id, type, chart, product, size });
     navigator.sendBeacon("/apps/fitted/events", event);
   } catch {
     // A browser without sendBeacon or randomUUID sends nothing.
+  }
+  if (!chartHandle) return;
+  const name = `fitted_${type}`;
+  const params = { chart_handle: chartHandle };
+  const w = window as Window & StoreTags;
+  try {
+    if (typeof w.gtag === "function") w.gtag("event", name, params);
+    else if (Array.isArray(w.dataLayer))
+      w.dataLayer.push({ event: name, ...params });
+  } catch {
+    // The store's tag failing never stops the guide.
+  }
+  try {
+    w.Shopify?.analytics?.publish?.(name, params);
+  } catch {
+    // Nor do its customer events.
   }
 }
 

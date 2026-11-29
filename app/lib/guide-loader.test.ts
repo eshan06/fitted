@@ -1,7 +1,15 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"url": "https://shop.example/products/linen-wrap-top"}
 import { readFileSync } from "node:fs";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { fits, render } from "./guide";
 import { css } from "./guide-css";
 import { start, type Load } from "./guide-loader";
@@ -159,6 +167,7 @@ function block(
     if (expr === "title_id") return "fitted-title-1";
     if (expr === "place") return place;
     if (expr === "chart.system.id | escape") return "1301";
+    if (expr === "chart.system.handle | escape") return "c-tops000001";
     if (expr === "p.id | escape") return "8812";
     throw new Error(`No test value for {{ ${expr} }}`);
   });
@@ -443,6 +452,54 @@ describe("loader", () => {
     };
     expect(sent).toEqual([open, open]);
     expect(sent[0].id).not.toBe(sent[1].id);
+  });
+
+  describe("the store's own analytics (§12)", () => {
+    type Tags = { gtag?: unknown; dataLayer?: unknown[]; Shopify?: unknown };
+    const w = window as Window & Tags;
+    afterEach(() => {
+      delete w.gtag;
+      delete w.dataLayer;
+      delete w.Shopify;
+    });
+    const opened = async () => {
+      const { link, body } = await mount();
+      link.click();
+      await tick();
+      return body;
+    };
+    const sent = ["fitted_open", { chart_handle: "c-tops000001" }];
+
+    it("hear each open through the store's gtag and its customer events, with only the chart's handle", async () => {
+      const gtag = vi.fn();
+      const publish = vi.fn();
+      w.gtag = gtag;
+      w.dataLayer = []; // gtag.js keeps one; gtag itself writes there
+      w.Shopify = { analytics: { publish } };
+      await opened();
+      expect(gtag.mock.calls).toEqual([["event", ...sent]]);
+      expect(publish.mock.calls).toEqual([sent]);
+      expect(w.dataLayer).toEqual([]);
+    });
+
+    it("go to the store's data layer when it has no gtag, as Google Tag Manager keeps it", async () => {
+      w.dataLayer = [];
+      await opened();
+      expect(w.dataLayer).toEqual([
+        { event: "fitted_open", chart_handle: "c-tops000001" },
+      ]);
+    });
+
+    it("never stop the guide when they throw", async () => {
+      const fail = () => {
+        throw new Error("the store's tag broke");
+      };
+      w.gtag = fail;
+      w.Shopify = { analytics: { publish: fail } };
+      const body = await opened();
+      expect(body.querySelector("table")).not.toBeNull();
+      expect(beacon).toHaveBeenCalledOnce();
+    });
   });
 
   it("still opens in a browser without sendBeacon, sending nothing", async () => {

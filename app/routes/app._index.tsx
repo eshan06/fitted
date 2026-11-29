@@ -1,5 +1,5 @@
-// Home (ARCHITECTURE §2, §6, §8): plan banner, setup guide, your charts and
-// products without a chart. Opens stats come with #45.
+// Home (ARCHITECTURE §2, §6, §8, §12): plan banner, setup guide, the last 30
+// days' size guide stats, your charts and products without a chart.
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import type { LoaderFunctionArgs } from "react-router";
 import { Await, useLoaderData, useRevalidator } from "react-router";
@@ -25,9 +25,11 @@ import {
   type PlanState,
 } from "../models/billing.server";
 import { resolveIfStale } from "../models/rules.server";
+import { opensByChart, StatsError } from "../models/stats.server";
 
 const ROUTE = "app._index";
 const SHOWN = 5; // charts in "Your charts"; Manage opens the full list
+const STATS_GRID = "repeat(auto-fit, minmax(200px, 1fr))"; // the stat cards
 
 type N = { count: number; atLeast: boolean };
 export type HomeRow = {
@@ -36,6 +38,7 @@ export type HomeRow = {
   status: StoredChart["status"];
   note: string | null; // an import's note ("Check units") until the editor saves
   products: N;
+  opens: number; // size guide opens in the last 30 days
 };
 export type HomeData =
   | {
@@ -50,6 +53,8 @@ export type HomeData =
       fitLive: boolean;
       rows: HomeRow[];
       products: { all: N; covered: N; missing: string[] };
+      opens: number; // on the shop's charts, in the last 30 days
+      top: { name: string; opens: number } | null; // the most opened chart
     }
   | { error: { code: string; message: string } };
 
@@ -62,16 +67,24 @@ async function loadHome(
   try {
     const charts: StoredChart[] = [];
     for await (const page of chartPages(admin)) charts.push(...page);
-    const [counts, coverage, plansUrl] = await Promise.all([
+    const [counts, coverage, plansUrl, opened] = await Promise.all([
       countChartProducts(
         admin,
         charts.map((c) => c.id),
       ),
       productCoverage(admin),
       pricingPlansUrl(admin, shop),
+      opensByChart(shop),
     ]);
     const live = charts.filter((c) => c.status === "ACTIVE");
     const active = live.length;
+    // Only the shop's charts count: the ids come from shoppers' browsers (§12).
+    const opens = (c: StoredChart) => opened.get(c.id) ?? 0;
+    const name = (c: StoredChart) => c.name || "Untitled chart";
+    const top = charts.reduce<StoredChart | null>(
+      (a, c) => (opens(c) > (a ? opens(a) : 0) ? c : a),
+      null,
+    );
     return {
       plan,
       yearly,
@@ -87,10 +100,11 @@ async function loadHome(
       rows: charts
         .map((c) => ({
           id: c.id,
-          name: c.name || "Untitled chart",
+          name: name(c),
           status: c.status,
           note: String(c.chart?.importNote ?? c.raw?.importNote ?? "") || null,
           products: counts[c.id],
+          opens: opens(c),
         }))
         .sort((a, b) => b.products.count - a.products.count)
         .slice(0, SHOWN),
@@ -99,9 +113,13 @@ async function loadHome(
         covered: coverage.covered,
         missing: coverage.missing.map((p) => p.title),
       },
+      opens: charts.reduce((n, c) => n + opens(c), 0),
+      top: top && { name: name(top), opens: opens(top) },
     };
   } catch (err) {
-    if (!(err instanceof AdminApiError)) throw err;
+    // A failed stats read shows the same error state, whose heading says the
+    // numbers didn't load either.
+    if (!(err instanceof AdminApiError || err instanceof StatsError)) throw err;
     console.log(
       JSON.stringify({
         level: "error",
@@ -111,6 +129,10 @@ async function loadHome(
         detail: err.detail,
       }),
     );
+    if (err instanceof StatsError) {
+      const message = "Fitted couldn't read your size guide numbers.";
+      return { error: { code: "server", message } };
+    }
     const message = "Fitted didn't get an answer from your store.";
     return { error: { code: "shopify", message } };
   }
@@ -173,6 +195,16 @@ function Loading() {
           ))}
         </s-stack>
       </s-section>
+      <s-grid gridTemplateColumns={STATS_GRID} gap="base">
+        {[1, 2, 3].map((i) => (
+          <s-section key={i}>
+            <s-stack gap="base">
+              <Bar w="60%" />
+              <Bar w="40%" h={28} />
+            </s-stack>
+          </s-section>
+        ))}
+      </s-grid>
       <s-section>
         <s-stack gap="base">
           <Bar w="120px" h={16} />
@@ -459,6 +491,7 @@ export function Dashboard(h: Ok) {
       ) : (
         <SetupGuide steps={list} />
       )}
+      <Stats {...h} />
       {!first && (
         <s-grid
           gridTemplateColumns="repeat(auto-fit, minmax(260px, 1fr))"
@@ -494,6 +527,63 @@ export function Dashboard(h: Ok) {
         </s-grid>
       )}
     </>
+  );
+}
+
+// A stat's card: its label, then its number.
+const Stat = ({ label, children }: { label: string; children: ReactNode }) => (
+  <s-section accessibilityLabel={label}>
+    <s-stack gap="small-300">
+      <s-text color="subdued">{label}</s-text>
+      {children}
+    </s-stack>
+  </s-section>
+);
+const big = { fontSize: 28, fontWeight: 700, lineHeight: 1.2 };
+
+// The last 30 days' size guide stats (§12), headed outside the cards as the
+// canvas draws them. Until a shopper opens a guide, one line says when
+// numbers come.
+function Stats({ opens, top, products }: Ok) {
+  return (
+    <s-stack gap="small">
+      <s-heading>Last 30 days</s-heading>
+      {top ? (
+        <s-grid gridTemplateColumns={STATS_GRID} gap="base">
+          <Stat label="Size guide opens">
+            <div style={big}>{opens.toLocaleString("en-US")}</div>
+          </Stat>
+          <Stat label="Products with a chart">
+            <div style={big}>
+              {`${num(products.covered)} `}
+              <span style={{ fontSize: 16, fontWeight: 500, color: "#5C5F62" }}>
+                {`of ${num(products.all)}`}
+              </span>
+            </div>
+          </Stat>
+          <Stat label="Most opened chart">
+            <div
+              style={{
+                fontSize: 20,
+                fontWeight: 700,
+                overflowWrap: "anywhere",
+              }}
+            >
+              {top.name}
+            </div>
+            <s-text color="subdued">
+              {`${top.opens.toLocaleString("en-US")} ${top.opens === 1 ? "open" : "opens"}`}
+            </s-text>
+          </Stat>
+        </s-grid>
+      ) : (
+        <s-section accessibilityLabel="Last 30 days">
+          <s-paragraph color="subdued">
+            Numbers show up here once shoppers start opening your size guides.
+          </s-paragraph>
+        </s-section>
+      )}
+    </s-stack>
   );
 }
 
@@ -595,6 +685,9 @@ function YourCharts({ rows }: { rows: HomeRow[] }) {
           <s-table-header listSlot="labeled" format="numeric">
             Products
           </s-table-header>
+          <s-table-header listSlot="labeled" format="numeric">
+            Opens
+          </s-table-header>
           <s-table-header listSlot="inline">Status</s-table-header>
         </s-table-header-row>
         <s-table-body>
@@ -604,6 +697,7 @@ function YourCharts({ rows }: { rows: HomeRow[] }) {
                 <s-text type="strong">{r.name}</s-text>
               </s-table-cell>
               <s-table-cell>{num(r.products)}</s-table-cell>
+              <s-table-cell>{r.opens.toLocaleString("en-US")}</s-table-cell>
               <s-table-cell>
                 <Status row={r} />
               </s-table-cell>

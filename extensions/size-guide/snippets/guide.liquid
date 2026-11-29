@@ -18,8 +18,9 @@
   The template holds Fitted's styles, css from app/lib/guide-css.ts (a test
   keeps the two equal), inert until loader.js adds them once, ahead of the
   merchant's CSS, so loader.js itself carries none.
-  The chart and product ids are what guide.js's events name (§12). The theme
-  editor gets none, so a merchant trying the guide adds no opens. Find my
+  The chart and product ids are what guide.js's events name (§12), and the
+  chart's handle all it gives the store's own analytics. The theme editor
+  gets none, so a merchant trying the guide adds no opens. Find my
   size's words come only on Pro, the one plan that shows it (§10). With
   "Show only the Find my size link" on (§7) and Find my size there to open,
   the link reads Find my size, and guide-data leaves out the label, which
@@ -38,6 +39,7 @@
   {%- unless request.design_mode %}
   data-chart="gid://shopify/Metaobject/{{ chart.system.id | escape }}"
   data-product="gid://shopify/Product/{{ p.id | escape }}"
+  data-chart-handle="{{ chart.system.handle | escape }}"
   {%- endunless %}
 >
   {%- if place == 'tab' -%}
