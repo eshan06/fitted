@@ -74,7 +74,7 @@ export function ShopperPreview(props: {
             <span className="size">{picked}</span>
             {why && <span>{why}</span>}
             {/* The storefront offers no Select for a size with no words. */}
-            {picked && <span className="cart">Select {picked}</span>}
+            {picked.trim() && <span className="cart">Select {picked}</span>}
           </>
         )}
       </div>
