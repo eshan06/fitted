@@ -833,15 +833,13 @@ describe("when the database can't give the plan", () => {
     await act(async () => retry.click());
     await act(() => new Promise((r) => setTimeout(r, 10)));
     // The re-check, then the shell's check and the list's load again: the
-    // list reads the last confirmed plan, and the shell the banner's date.
+    // list reads the last confirmed plan; the shell reads no date for the
+    // database line.
     expect(m.getPlan.mock.calls.slice(reads)).toEqual([
       [SHOP, { recheck: true }],
       [SHOP],
     ]);
-    expect(m.lastConfirmedPlan.mock.calls.slice(listReads)).toEqual([
-      [SHOP],
-      [SHOP],
-    ]);
+    expect(m.lastConfirmedPlan.mock.calls.slice(listReads)).toEqual([[SHOP]]);
     expect(headings()).toEqual(shown);
     expect(el.querySelectorAll("s-table-row")).toHaveLength(3);
   });
