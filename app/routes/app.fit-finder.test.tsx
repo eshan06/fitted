@@ -701,7 +701,7 @@ describe("when the database can't give the plan", () => {
     await openInShell();
     await settle();
     expect(planBanner()?.textContent).toContain(
-      "Shopify didn't answer. Until it does, you keep Free and nothing is switched off.",
+      "Fitted's database didn't answer. Until it does, you keep Free and nothing is switched off.",
     );
     expect(banners()).toContain(UPGRADE.replace("Standard", "Free"));
     await type(noFit(), "Mine");
