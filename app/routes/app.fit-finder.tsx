@@ -31,7 +31,7 @@ import {
   updateChart,
   validateChart,
 } from "../models/chart.server";
-import { STRETCH, type Fit, type Question, findSize } from "../lib/fit-finder";
+import { STRETCH, type Fit, type Question } from "../lib/fit-finder";
 import {
   type FitChart,
   describe,
@@ -39,13 +39,10 @@ import {
   fitWords,
   formatEase,
   howItPicks,
-  lastStep,
   parseEase,
-  reasonText,
-  sampleAnswers,
-  size,
 } from "../components/fit-finder/chart-fit";
 import { QuestionEditor } from "../components/fit-finder/QuestionEditor";
+import { ShopperPreview } from "../components/fit-finder/ShopperPreview";
 import {
   getPlan,
   lastConfirmedPlan,
@@ -1042,69 +1039,5 @@ function Editor({
         }
       />
     </>
-  );
-}
-
-// "What shoppers see": findSize on the picked chart for sample answers, with
-// the screen's unsaved stretch, and its unsaved ease while that reads. A
-// picture of the storefront's last step, so nothing in it is a control.
-function ShopperPreview(props: {
-  chart: FitChart;
-  own: Draft["fits"][string];
-  saved: string;
-  noFit: string;
-}) {
-  const { chart: c, own } = props;
-  const ease =
-    own.ease === props.saved
-      ? c.fit.ease
-      : (parseEase(c, own.ease) ?? c.fit.ease);
-  const answers = sampleAnswers(c);
-  const fit = { ...c.fit, ease, stretch: own.stretch };
-  const result = findSize({ unit: c.unit, tables: [c.table], fit }, answers);
-  const step = lastStep(c, answers);
-  const why = reasonText({ ...c, fit }, result);
-  const n = c.fit.questions.length;
-  return (
-    <aside className="card shopper" aria-label="Shopper preview">
-      <div className="row">
-        <h2>What shoppers see</h2>
-        <span className="badge">Preview</span>
-      </div>
-      <div className="step">
-        <div className="count">
-          <span>
-            Question {n} of {n}
-          </span>
-          <span>Find my size</span>
-        </div>
-        <span className="bar" />
-        <strong className="words">{step.words}</strong>
-        {step.options.map((o, i) => (
-          <span key={i} className={o.on ? "opt on" : "opt"}>
-            {o.label}
-          </span>
-        ))}
-        <div className="row">
-          <span className="back">Back</span>
-          <span className="cart">See my size</span>
-        </div>
-      </div>
-      <div className="yours">
-        {result.row === null ? (
-          <>
-            <span>{props.noFit}</span>
-            {why && <span>{why}</span>}
-          </>
-        ) : (
-          <>
-            <strong>Your size</strong>
-            <span className="size">{size(c, result.row)}</span>
-            {why && <span>{why}</span>}
-            <span className="cart">Select {size(c, result.row)}</span>
-          </>
-        )}
-      </div>
-    </aside>
   );
 }
