@@ -9,7 +9,7 @@ import type { AccessDeniedError } from "./admin.server";
 // access: `<scope>`" text; read `extensions.requiredAccess` if it ever varies.
 const AREAS: [RegExp, string][] = [
   [/metaobject/i, "Metaobjects"],
-  [/\bfile|files\b/i, "Files"],
+  [/\bfile|_files\b/i, "Files"], // fileCreate, `write_files`
   [/product|publication/i, "Products"],
 ];
 

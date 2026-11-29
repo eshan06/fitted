@@ -22,9 +22,10 @@ describe("accessLine", () => {
       expect(accessLine(refusal(text), "delete", "it")).toBe(
         "Ask the store owner to check your account's access in Settings › Users.",
       );
-    // "profile" isn't Files.
-    expect(accessLine(refusal("Access denied for profileName"))).toContain(
-      "check your account's access",
-    );
+    // "profile" and "profiles" aren't Files.
+    for (const text of ["Access denied for profileName", "denied: profiles"])
+      expect(accessLine(refusal(text))).toContain(
+        "check your account's access",
+      );
   });
 });

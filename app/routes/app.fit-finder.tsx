@@ -686,9 +686,10 @@ function Editor({
           </s-paragraph>
           <s-paragraph>
             <strong>Not saved:</strong> {partWords(left, loaded.charts)}
-            {/* Settings save first, so only charts are left after a refusal. */}
-            {code === "access" && ", because your account can't edit charts"}.
-            Your edits are still here.
+            {code === "access" &&
+              !left.includes("settings") &&
+              ", because your account can't edit charts"}
+            . Your edits are still here.
           </s-paragraph>
           {code === "access" && (
             <s-paragraph>

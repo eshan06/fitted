@@ -282,6 +282,16 @@ describe("loading and saving appearance", () => {
     expect(JSON.parse(logs[0])).toMatchObject({ shop: SHOP });
   });
 
+  it("says the settings didn't load when Shopify refuses this staff member the read, logging why", async () => {
+    store.admin.graphql.mockResolvedValue(
+      json({ data: null, errors: [denied("shopLocales")] }),
+    );
+    expect((await load()).appearance).toMatchObject({
+      error: { code: "load" },
+    });
+    expect(JSON.parse(logs[0])).toMatchObject({ shop: SHOP });
+  });
+
   it("answers 502 in the screen's words when Shopify fails, logging the cause", async () => {
     store.down = true;
     const r = await post({ digest: "d0", edits: edits() });
