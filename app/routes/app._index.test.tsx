@@ -596,6 +596,33 @@ describe("the screen", () => {
     expect(text(el)).toContain("Women's tops");
   });
 
+  it("shows the no-access Try again working while Home loads again", async () => {
+    let answer!: (v: unknown) => void;
+    const first = {
+      storeUrl: `https://${SHOP}`,
+      home: Promise.resolve({ error: { code: "access", message: "x" } }),
+    };
+    let calls = 0;
+    const Stub = createRoutesStub([
+      {
+        path: "/",
+        Component: Home,
+        loader: () =>
+          calls++ ? new Promise((r) => (answer = r)) : Promise.resolve(first),
+      },
+    ]);
+    const el = document.createElement("div");
+    document.body.replaceChildren(el);
+    await act(async () => createRoot(el).render(<Stub />));
+    await act(() => new Promise((r) => setTimeout(r, 10)));
+    expect(button(el, "Try again")?.hasAttribute("loading")).toBe(false);
+    await act(async () => button(el, "Try again")?.click());
+    expect(button(el, "Try again")?.hasAttribute("loading")).toBe(true);
+    await act(async () => answer({ ...first, home: Promise.resolve(OK) }));
+    await act(() => new Promise((r) => setTimeout(r, 10)));
+    expect(text(el)).toContain("Women's tops");
+  });
+
   it("leaves out the coverage card in a store with no products", async () => {
     const el = await show(
       Promise.resolve({
