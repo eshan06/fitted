@@ -2738,24 +2738,24 @@ describe("table states: block merges, merged sizes, US only, oversized pastes", 
   it("selects across with Shift and an arrow at a cell's edge, or a drag, and names a merge in one size", async () => {
     await open([withNotes()]);
     await act(async () => byLabel("S, Fit").focus());
-    const right = async (label: string, caret: number) => {
+    const shift = async (label: string, key: string, caret: number) => {
       byLabel(label).setSelectionRange(caret, caret);
       await act(async () =>
         byLabel(label).dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: "ArrowRight",
-            shiftKey: true,
-            bubbles: true,
-          }),
+          new KeyboardEvent("keydown", { key, shiftKey: true, bubbles: true }),
         ),
       );
     };
     // Mid-word, the arrow moves the caret.
-    await right("S, Fit", 2);
+    await shift("S, Fit", "ArrowRight", 2);
     expect(document.activeElement).toBe(byLabel("S, Fit"));
-    await right("S, Fit", "Relaxed".length);
+    await shift("S, Fit", "ArrowRight", "Relaxed".length);
     expect(document.activeElement).toBe(byLabel("S, Note"));
     expect(status()).toContain("2 cells selected: Fit and Note, S");
+    await shift("S, Note", "ArrowLeft", 0);
+    expect(document.activeElement).toBe(byLabel("S, Fit"));
+    await shift("S, Fit", "ArrowLeft", 2);
+    expect(document.activeElement).toBe(byLabel("S, Fit"));
     // A drag from the cell it started on.
     await act(async () => byLabel("XS, Bust").focus());
     await act(async () =>

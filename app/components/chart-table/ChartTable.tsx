@@ -149,9 +149,9 @@ export function ChartTable(props: {
     onKeyDown: (e) => {
       const [dc, dr] = (e.shiftKey && STEPS[e.key]) || [0, 0];
       const el = e.currentTarget;
-      // Left and right move the caret until it reaches the cell's edge.
-      if (dc < 0 && el.selectionStart) return;
-      if (dc > 0 && el.selectionEnd !== el.value.length) return;
+      // Left and right select text until the caret rests at the cell's edge.
+      if (dc < 0 && el.selectionEnd) return;
+      if (dc > 0 && el.selectionStart !== el.value.length) return;
       const row = t.rows[ri + dr];
       const ci = colAt(col) + dc;
       // The size column isn't a cell to merge.

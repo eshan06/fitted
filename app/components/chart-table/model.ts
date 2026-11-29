@@ -825,29 +825,42 @@ export const canMerge = (d: Draft, s: Cells) => {
   );
 };
 // The cells' values, row by row and left to right.
-const valuesIn = (d: Draft, s: Cells) =>
-  spanOf(d, s).flatMap((r, i) =>
-    colsOf(d, s).flatMap((c) => {
+// The value the merged cell keeps is the first that fits its column: in a
+// measurement, that column's own number (not another's, in its unit); in a
+// size, country or text column, words from any of those. The rest go.
+const valuesIn = (d: Draft, s: Cells) => {
+  const [top, ...rest] = colsOf(d, s);
+  const fits = (c: Column) =>
+    top.kind === "measure" ? c === top : c.kind !== "measure";
+  const vals = spanOf(d, s).flatMap((r, i) =>
+    [top, ...rest].flatMap((c) => {
       const v = valueAt(d, r.id, c.id);
-      return v ? [{ v, size: sizeOf(d, s.a + i) }] : [];
+      return v ? [{ v, size: sizeOf(d, s.a + i), fits: fits(c) }] : [];
     }),
   );
+  const kept = vals.find((x) => x.fits);
+  return { kept, lost: vals.filter((x) => x !== kept) };
+};
 /**
- * The merge dialog's words. The merged cell keeps the first value in it;
- * `text` is null when no other cell holds one, so it merges straight away.
+ * The merge dialog's words. The merged cell keeps the first value that fits
+ * it; `text` is null when no other cell holds one, so it merges straight away.
  */
 export function merging(d: Draft, s: Cells) {
-  const [kept, ...lost] = valuesIn(d, s);
+  const { kept, lost } = valuesIn(d, s);
+  const gone = and(lost.map((x) => `${x.v} (${x.size})`));
+  const n = lost.length;
   return {
     heading: `Merge ${count(s)} cells in ${where(d, s).cols}?`,
     label: "Merge cells",
-    text: lost.length
-      ? `The merged cell keeps ${kept.size}'s value, ${kept.v}. Saving removes the other ${lost.length}: ${and(lost.map((x) => `${x.v} (${x.size})`))}.`
-      : null,
+    text: !n
+      ? null
+      : kept
+        ? `The merged cell keeps ${kept.size}'s value, ${kept.v}. Saving removes the other ${n}: ${gone}.`
+        : `Saving removes ${n === 1 ? "its value" : `all ${n} values`}: ${gone}.`,
   };
 }
 /**
- * Merges the cells: the first value moves to the top left cell and the cells
+ * Merges the cells: the first value that fits moves to the top left cell and the cells
  * it covers are emptied, so a save keeps no value shoppers can't see.
  */
 export function merge(d: Draft, s: Cells): Draft {
@@ -855,7 +868,7 @@ export function merge(d: Draft, s: Cells): Draft {
   const rows = spanOf(d, s);
   const cols = colsOf(d, s).map((c) => c.id);
   const keys = new Set(rows.flatMap((r) => cols.map((c) => `${r.id}.${c}`)));
-  const kept = valuesIn(d, s)[0]?.v;
+  const kept = valuesIn(d, s).kept?.v;
   const next = withTable(d, {
     rows: t.rows.map((r) =>
       rows.includes(r)

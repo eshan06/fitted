@@ -1283,6 +1283,27 @@ describe("table states: block merges, merged sizes, US only, oversized pastes", 
     expect(canMerge(m, { col: "bust", a: 2, b: 2 })).toBe(false);
     expect(canMerge(m, { col: "us", a: 2, b: 2, cols: 2 })).toBe(true);
     expect(where(m, { col: "us", a: 2, b: 2, cols: 2 }).sizes).toBe("M");
+    // A block reaching left over a merge can't merge either.
+    const right = merge(d, { col: "bust", a: 0, b: 1 });
+    expect(canMerge(right, { col: "us", a: 0, b: 0, cols: 2 })).toBe(false);
+  });
+
+  it("keeps only a value that fits the merged cell's column, and says the rest go", () => {
+    // S has no US size; its Bust number can't become one.
+    const s = { col: "us", a: 1, b: 1, cols: 2 };
+    expect(merging(three(), s).text).toBe(
+      "Saving removes its value: 33.5 (S).",
+    );
+    const m = merge(three(), s);
+    expect(m.content.words).not.toHaveProperty(["t1.s.us"]);
+    expect(input(m).content.tables[0].rows[1].cells).toEqual({});
+    // A country size that fits stays, and the number beside it goes.
+    const w = setRegions(three(), "all");
+    const n = setWord(w, "t1.s.c4", "8");
+    const b = { col: "c4", a: 1, b: 1, cols: 2 };
+    expect(merging(n, b).text).toBe(
+      "The merged cell keeps S's value, 8. Saving removes the other 1: 33.5 (S).",
+    );
   });
 
   it("names a size merge's sizes and the ones shoppers never see", () => {
