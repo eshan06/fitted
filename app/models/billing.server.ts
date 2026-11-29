@@ -11,11 +11,13 @@ export type Plan = (typeof PLANS)[number];
  * `yearly`: billed yearly, from the read that confirmed `plan`; null when no
  * read said, so a price is never guessed.
  * `checkFailed`: the plan couldn't be confirmed, so `plan` is the last confirmed one (Free if none).
+ * `databaseFailed`: Fitted's own database failed the check, not Shopify.
  */
 export type PlanState = {
   plan: Plan;
   yearly: boolean | null;
   checkFailed: boolean;
+  databaseFailed?: true;
 };
 
 // Gates block new actions only: nothing already live is taken down after a downgrade.
@@ -67,7 +69,8 @@ export async function getPlan(
     ? null
     : await readRow(shop).catch((error: unknown) => ({ error }));
   // A failed read is a failed check, so no screen errors over it.
-  if (read && "error" in read) return unconfirmed(shop, read.error);
+  if (read && "error" in read)
+    return unconfirmed(shop, read.error, { database: true });
   const row = read;
   // No await from here on, so two calls can't both start a check.
   const last = lastCheck.get(shop);
@@ -119,7 +122,9 @@ export async function lastConfirmedPlan(
     const at = row?.planCheckedAt ?? null;
     return { plan: toPlan(row?.plan), yearly: row?.planYearly ?? null, at };
   } catch (error) {
-    const { plan, yearly } = unconfirmed(shop, error, "Plan read failed");
+    const { plan, yearly } = unconfirmed(shop, error, {
+      msg: "Plan read failed",
+    });
     return { plan, yearly, at: null };
   }
 }
@@ -154,10 +159,11 @@ async function readRow(shop: string) {
 
 // The last confirmed plan stands, Free if none. The store only ever gets a
 // confirmed plan, and the next check repeats a write this one didn't record.
+// `database`: Fitted's database failed, not Shopify, and the banner says so.
 function unconfirmed(
   shop: string,
   error: unknown,
-  msg = "Plan check failed",
+  { database = false, msg = "Plan check failed" } = {},
 ): PlanState {
   console.log(
     JSON.stringify({
@@ -168,12 +174,22 @@ function unconfirmed(
       error: String(error),
     }),
   );
-  return { plan: "free", yearly: null, ...known.get(shop), checkFailed: true };
+  return {
+    plan: "free",
+    yearly: null,
+    ...known.get(shop),
+    checkFailed: true,
+    ...(database && { databaseFailed: true }),
+  };
 }
 
 async function check(shop: string): Promise<PlanState> {
+  // Whose call failed: Fitted's database before and after Shopify's part.
+  // The offline session's load counts as Shopify's: it can refresh the token.
+  let database = true;
   try {
     const row = await readRow(shop);
+    database = false;
     // The offline session: a staff member's own access may not allow the metafield write.
     const { admin } = await unauthenticated.admin(shop);
     const shopId = await readShopId(admin);
@@ -188,6 +204,7 @@ async function check(shop: string): Promise<PlanState> {
         }),
       );
     if (plan !== row?.planOnStore) await writeStorePlan(admin, shopId, plan);
+    database = true;
     const data = {
       plan,
       planYearly: yearly,
@@ -202,7 +219,7 @@ async function check(shop: string): Promise<PlanState> {
     known.set(shop, { plan, yearly });
     return { plan, yearly, checkFailed: false };
   } catch (error) {
-    return unconfirmed(shop, error);
+    return unconfirmed(shop, error, { database });
   }
 }
 

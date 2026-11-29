@@ -76,6 +76,11 @@ const failed = (plan: string, yearly: boolean | null = false) => ({
   yearly,
   checkFailed: true,
 });
+// Fitted's own database failed the check, not Shopify: the banner says so.
+const dbFailed = (plan: string, yearly: boolean | null = false) => ({
+  ...failed(plan, yearly),
+  databaseFailed: true,
+});
 
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -205,7 +210,7 @@ describe("lastConfirmedPlan", () => {
       yearly: true,
     });
     await expect(billing.getPlan(shop)).resolves.toEqual(
-      failed("standard", true),
+      dbFailed("standard", true),
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -493,12 +498,21 @@ describe("getPlan", () => {
     expect(upsert).not.toHaveBeenCalled();
   });
 
+  // It can refresh the offline token with Shopify, so it isn't the database's.
+  it("counts a failed offline session load as Shopify's failure", async () => {
+    findUnique.mockResolvedValue(row("standard", 6));
+    unauthenticatedAdmin.mockRejectedValue(new Error("token refresh failed"));
+
+    await expect(billing.getPlan(shop)).resolves.toEqual(failed("standard"));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("repeats the store write when the cache write failed after it", async () => {
     findUnique.mockResolvedValue(row("free", 6));
     fetchMock.mockImplementation(() => subscription("pro"));
     upsert.mockRejectedValueOnce(new Error("database unavailable"));
 
-    await expect(billing.getPlan(shop)).resolves.toEqual(failed("free"));
+    await expect(billing.getPlan(shop)).resolves.toEqual(dbFailed("free"));
     await vi.advanceTimersByTimeAsync(10_000);
     await expect(billing.getPlan(shop)).resolves.toEqual(confirmed("pro"));
     expect(storeWrites()).toMatchObject([
@@ -589,7 +603,9 @@ describe("getPlan", () => {
       );
 
       down();
-      await expect(billing.getPlan(shop)).resolves.toEqual(failed("pro", true));
+      await expect(billing.getPlan(shop)).resolves.toEqual(
+        dbFailed("pro", true),
+      );
       expect(fetchMock).not.toHaveBeenCalled();
       expect(unauthenticatedAdmin).not.toHaveBeenCalled();
       const logged = vi.mocked(console.log).mock.calls.map(([line]) => line);
@@ -610,7 +626,7 @@ describe("getPlan", () => {
 
       down();
       await expect(billing.getPlan(shop)).resolves.toEqual(
-        failed("free", null),
+        dbFailed("free", null),
       );
     });
 
@@ -622,9 +638,9 @@ describe("getPlan", () => {
       down();
       await vi.advanceTimersByTimeAsync(10_000);
       await expect(billing.getPlan(shop, { recheck: true })).resolves.toEqual(
-        failed("pro"),
+        dbFailed("pro"),
       );
-      await expect(billing.getPlan(shop)).resolves.toEqual(failed("pro"));
+      await expect(billing.getPlan(shop)).resolves.toEqual(dbFailed("pro"));
       expect(fetchMock).toHaveBeenCalledOnce();
       expect(upsert).toHaveBeenCalledOnce();
     });
@@ -636,7 +652,7 @@ describe("getPlan", () => {
 
       down();
       await expect(billing.getPlan(shop)).resolves.toEqual(
-        failed("free", null),
+        dbFailed("free", null),
       );
     });
 
@@ -654,7 +670,7 @@ describe("getPlan", () => {
       await load;
 
       down();
-      await expect(billing.getPlan(shop)).resolves.toEqual(failed("pro"));
+      await expect(billing.getPlan(shop)).resolves.toEqual(dbFailed("pro"));
     });
 
     it("forgets the plan at an uninstall even when a read overlaps the reset", async () => {
@@ -670,7 +686,7 @@ describe("getPlan", () => {
 
       down();
       await expect(billing.getPlan(shop)).resolves.toEqual(
-        failed("free", null),
+        dbFailed("free", null),
       );
     });
   });
