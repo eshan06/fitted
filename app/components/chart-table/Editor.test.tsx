@@ -1583,9 +1583,8 @@ describe("Country sizes", () => {
       "Shoppers see one country's sizes at a time, with a US, UK, EU, AU switch.",
     );
     expect(countries().value).toBe("all");
-    // A UK size would be lost, so US only is greyed out until it's cleared.
+    // Once the UK size is cleared, US only goes without asking.
     await type(byLabel("XS, UK size"), "4–6");
-    expect(option("US only").disabled).toBe(true);
     await click("Save");
     expect(chartSent(sent[0]).words["t1.xs.c1"]).toBe("4–6");
     await type(byLabel("XS, UK size"), "");
@@ -2660,5 +2659,249 @@ describe("More actions: Duplicate and Copy link", () => {
     );
     expect(document.querySelector("dialog")).toBeNull();
     await refuse();
+  });
+});
+
+describe("table states: block merges, merged sizes, US only, oversized pastes", () => {
+  // Women's tops with sizes XS, S and M, and Fit and Note text columns.
+  const withNotes = () => {
+    const s = stored();
+    const c = s.stored.chart.content;
+    c.tables[0].columns.push(
+      { id: "fit", kind: "text" },
+      { id: "nt", kind: "text" },
+    );
+    c.tables[0].rows.push(
+      { id: "s", cells: { bust: [33, 34] } },
+      { id: "m", cells: {} },
+    );
+    Object.assign(c.words, {
+      "t1.fit": "Fit",
+      "t1.nt": "Note",
+      "t1.s.size": "S",
+      "t1.m.size": "M",
+      "t1.s.fit": "Relaxed",
+      "t1.m.fit": "Relaxed",
+      "t1.m.nt": "Longer body",
+    });
+    return s;
+  };
+  const status = () => document.querySelector('[role="status"]')!.textContent;
+  const tool = (label: string) =>
+    [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[role="toolbar"] button',
+      ),
+    ].find((b) => b.textContent === label)!;
+  const shiftClick = (label: string) =>
+    act(async () => {
+      byLabel(label).dispatchEvent(
+        new MouseEvent("mousedown", { shiftKey: true, bubbles: true }),
+      );
+      byLabel(label).focus();
+    });
+  const chartSent = (b: Record<string, unknown>) =>
+    validateChart(b.chart).content;
+
+  it("selects a block across columns, merges it after the dialog, and unmerges it", async () => {
+    const { sent } = await open([withNotes()]);
+    await act(async () => byLabel("S, Fit").focus());
+    await shiftClick("M, Note");
+    expect(status()).toContain("4 cells selected: Fit and Note, S to M");
+    expect(byLabel("S, Note").closest("td")!.className).toBe("sel");
+    expect(byLabel("S, Bust").closest("td")!.className).toBe("");
+    await act(async () => tool("Merge cells").click());
+    const dialog = document.querySelector("dialog")!;
+    expect(dialog.textContent).toContain("Merge 4 cells in Fit and Note?");
+    expect(dialog.textContent).toContain(
+      "The merged cell keeps S's value, Relaxed. Saving removes the other 2: Relaxed (M) and Longer body (M).",
+    );
+    await act(async () =>
+      document.querySelector<HTMLElement>("dialog s-button[tone]")!.click(),
+    );
+    await settle();
+    const td = byLabel("S, Fit").closest("td")!;
+    expect([td.rowSpan, td.colSpan]).toEqual([2, 2]);
+    expect(document.querySelector('[aria-label="M, Note"]')).toBeNull();
+    expect(status()).toContain("Fit and Note, S to M merged");
+    await click("Save");
+    const c = chartSent(sent[0]);
+    expect(c.tables[0].merges).toEqual([
+      { row: "s", col: "fit", rows: 2, cols: 2 },
+    ]);
+    expect(c.words).not.toHaveProperty(["t1.m.nt"]);
+    await click("Unmerge cells");
+    expect(byLabel("M, Note").value).toBe("");
+    expect(byLabel("S, Fit").closest("td")!.colSpan).toBe(1);
+  });
+
+  it("selects across with Shift and an arrow at a cell's edge, or a drag, and names a merge in one size", async () => {
+    await open([withNotes()]);
+    await act(async () => byLabel("S, Fit").focus());
+    const shift = async (label: string, key: string, caret: number) => {
+      byLabel(label).setSelectionRange(caret, caret);
+      await act(async () =>
+        byLabel(label).dispatchEvent(
+          new KeyboardEvent("keydown", { key, shiftKey: true, bubbles: true }),
+        ),
+      );
+    };
+    // Mid-word, the arrow moves the caret.
+    await shift("S, Fit", "ArrowRight", 2);
+    expect(document.activeElement).toBe(byLabel("S, Fit"));
+    await shift("S, Fit", "ArrowRight", "Relaxed".length);
+    expect(document.activeElement).toBe(byLabel("S, Note"));
+    expect(status()).toContain("2 cells selected: Fit and Note, S");
+    await shift("S, Note", "ArrowLeft", 0);
+    expect(document.activeElement).toBe(byLabel("S, Fit"));
+    await shift("S, Fit", "ArrowLeft", 2);
+    expect(document.activeElement).toBe(byLabel("S, Fit"));
+    // Text selected from the start keeps shrinking, as in any field.
+    await act(async () => byLabel("S, Note").focus());
+    byLabel("S, Note").value = "Short";
+    byLabel("S, Note").setSelectionRange(0, 3);
+    await act(async () =>
+      byLabel("S, Note").dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowLeft",
+          shiftKey: true,
+          bubbles: true,
+        }),
+      ),
+    );
+    expect(document.activeElement).toBe(byLabel("S, Note"));
+    // A drag from the cell it started on.
+    await act(async () => byLabel("XS, Bust").focus());
+    await act(async () =>
+      byLabel("S, Fit").dispatchEvent(
+        new MouseEvent("mouseover", { buttons: 1, bubbles: true }),
+      ),
+    );
+    expect(status()).toContain("4 cells selected: Bust and Fit, XS to S");
+    // Shift and an arrow leave the size column out.
+    await act(async () => byLabel("XS, Bust").focus());
+    await act(async () =>
+      byLabel("XS, Bust").dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowLeft",
+          shiftKey: true,
+          bubbles: true,
+        }),
+      ),
+    );
+    expect(document.activeElement).toBe(byLabel("XS, Bust"));
+    await act(async () => byLabel("M, Fit").focus());
+    await shiftClick("M, Note");
+    await act(async () => tool("Merge cells").click());
+    await act(async () =>
+      document.querySelector<HTMLElement>("dialog s-button[tone]")!.click(),
+    );
+    await settle();
+    expect(status()).toContain("Fit and Note merged in M");
+  });
+
+  it("warns about a stored size merge, tints what it covers, and unmerges the sizes", async () => {
+    const s = withNotes();
+    s.stored.chart.content.tables[0].merges = [
+      { row: "s", col: "size", rows: 2, cols: 2 },
+    ];
+    const { sent } = await open([s]);
+    const banner = document.querySelector('s-banner[tone="warning"]')!;
+    expect(banner.getAttribute("heading")).toBe(
+      "S and M share one size cell on your store",
+    );
+    expect(banner.textContent).toContain(
+      "Shoppers see S across both rows and never see M. Unmerge to show each size on its own.",
+    );
+    const tinted = [...document.querySelectorAll("td.under input")].map((i) =>
+      i.getAttribute("aria-label"),
+    );
+    expect(tinted).toEqual(["Size 2", "S, Bust", "Size 3", "M, Bust"]);
+    await click("Unmerge sizes");
+    expect(document.querySelector('s-banner[tone="warning"]')).toBeNull();
+    expect(document.querySelector("td.under")).toBeNull();
+    await click("Save");
+    expect(chartSent(sent[0]).tables[0].merges ?? []).toEqual([]);
+  });
+
+  it("asks before US only takes out sizes, and Cancel keeps them", async () => {
+    const s = stored();
+    const c = s.stored.chart.content;
+    c.tables[0].columns.splice(
+      1,
+      0,
+      { id: "us", kind: "country", country: "US" },
+      { id: "uk", kind: "country", country: "UK" },
+      { id: "eu", kind: "country", country: "EU" },
+      { id: "au", kind: "country", country: "AU" },
+    );
+    Object.assign(c.words, {
+      "t1.us": "US size",
+      "t1.uk": "UK size",
+      "t1.eu": "EU size",
+      "t1.au": "AU size",
+      "t1.xs.us": "0–2",
+      "t1.xs.uk": "4–6",
+    });
+    const { sent } = await open([s]);
+    const countries = () =>
+      [
+        ...document.querySelectorAll<HTMLSelectElement>(
+          '[role="toolbar"] select',
+        ),
+      ].at(-1)!;
+    await type(countries(), "us");
+    const dialog = document.querySelector("dialog")!;
+    expect(dialog.textContent).toContain("Keep US sizes only?");
+    expect(dialog.textContent).toContain(
+      "Saving removes the UK, EU and AU columns from 1 size. Shoppers will see US sizes only, with no size switch.",
+    );
+    await click("Cancel");
+    expect(document.querySelector("dialog")).toBeNull();
+    expect(byLabel("XS, UK size").value).toBe("4–6");
+    expect(countries().value).toBe("all");
+    await type(countries(), "us");
+    await click("Remove 3 columns");
+    expect(document.querySelector('[aria-label="XS, UK size"]')).toBeNull();
+    expect(countries().value).toBe("us");
+    await click("Save");
+    expect(chartSent(sent[0]).tables[0].columns.map((x) => x.id)).toEqual([
+      "size",
+      "us",
+      "bust",
+    ]);
+  });
+
+  it("keeps Fill the table greyed out for a paste past 60 sizes or 20 columns", async () => {
+    await open([stored()]);
+    await act(async () => tool("Paste whole chart").click());
+    const area = () =>
+      document.querySelector("dialog textarea") as unknown as HTMLInputElement;
+    const sheet = (rows: number, cols: number) =>
+      Array.from({ length: rows + 1 }, (_, r) =>
+        Array.from({ length: cols }, (_, j) =>
+          r ? (j ? "30" : `S${r}`) : j ? `M${j}` : "Size",
+        ).join("\t"),
+      ).join("\n");
+    const alert = () =>
+      document.querySelector('dialog [role="alert"]')!.textContent;
+    await type(area(), sheet(80, 3));
+    expect(alert()).toBe(
+      "Found 80 sizes. A table holds up to 60.Paste 60 rows or fewer. You can put the rest in another table.",
+    );
+    expect(button("Fill the table").hasAttribute("disabled")).toBe(true);
+    expect(button("Replace the table")).toBeUndefined();
+    await type(area(), sheet(2, 24));
+    expect(alert()).toBe(
+      "Found 24 columns. A table holds up to 20.Paste 20 columns or fewer. You can put the rest in another table.",
+    );
+    await type(area(), sheet(61, 21));
+    expect(alert()).toBe(
+      "Found 61 sizes and 21 columns. A table holds up to 60 sizes and 20 columns.Paste 60 rows and 20 columns or fewer. You can put the rest in another table.",
+    );
+    // At the limits it fills.
+    await type(area(), sheet(60, 20));
+    expect(document.querySelector('dialog [role="alert"]')).toBeNull();
+    expect(button("Replace the table")).toBeDefined();
   });
 });
