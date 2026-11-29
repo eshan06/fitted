@@ -563,8 +563,8 @@ const valueAt = (d: Draft, row: string, col: string) => {
       d.cells[`${row}.${col}`];
   return v?.trim() ?? "";
 };
-const and = (l: string[]) =>
-  l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l.at(-1)}` : l[0];
+const and = (l: string[], word = "and") =>
+  l.length > 1 ? `${l.slice(0, -1).join(", ")} ${word} ${l.at(-1)}` : l[0];
 
 /** The Remove dialog's words; `text` is null when the size or column holds no values. */
 export function removal(d: Draft, sel: Selected) {
@@ -792,32 +792,54 @@ export function merges(d: Draft) {
     c0: t.columns.findIndex((c) => c.id === m.col),
   }));
 }
-/** Cells `a` to `b` (size positions, top first) of one column. */
-export type Cells = { col: string; a: number; b: number };
+/**
+ * Cells `a` to `b` (size positions, top first) in `cols` columns from `col`
+ * rightwards, one when left out.
+ */
+export type Cells = { col: string; a: number; b: number; cols?: number };
 const spanOf = (d: Draft, s: Cells) => table(d).rows.slice(s.a, s.b + 1);
+const colsOf = (d: Draft, s: Cells) => {
+  const c = table(d).columns;
+  const i = c.findIndex((x) => x.id === s.col);
+  return c.slice(i, i + (s.cols ?? 1));
+};
+export const count = (s: Cells) => (s.b - s.a + 1) * (s.cols ?? 1);
+/** The cells' columns and sizes: "Fit and Note" and "L to XL", or "XL". */
+export const where = (d: Draft, s: Cells) => ({
+  cols: and(colsOf(d, s).map((c) => colName(d, c.id))),
+  sizes: s.a < s.b ? `${sizeOf(d, s.a)} to ${sizeOf(d, s.b)}` : sizeOf(d, s.a),
+});
 /** Two or more cells, none of them merged already. */
 export const canMerge = (d: Draft, s: Cells) => {
   const ci = table(d).columns.findIndex((c) => c.id === s.col);
+  const w = s.cols ?? 1;
   return (
-    s.a < s.b &&
+    count(s) > 1 &&
     !merges(d).some(
       (m) =>
-        m.c0 <= ci && ci < m.c0 + m.cols && m.r0 <= s.b && s.a < m.r0 + m.rows,
+        m.c0 < ci + w &&
+        ci < m.c0 + m.cols &&
+        m.r0 <= s.b &&
+        s.a < m.r0 + m.rows,
     )
   );
 };
+// The cells' values, row by row and left to right.
+const valuesIn = (d: Draft, s: Cells) =>
+  spanOf(d, s).flatMap((r, i) =>
+    colsOf(d, s).flatMap((c) => {
+      const v = valueAt(d, r.id, c.id);
+      return v ? [{ v, size: sizeOf(d, s.a + i) }] : [];
+    }),
+  );
 /**
  * The merge dialog's words. The merged cell keeps the first value in it;
  * `text` is null when no other cell holds one, so it merges straight away.
  */
 export function merging(d: Draft, s: Cells) {
-  const vals = spanOf(d, s).flatMap((r, i) => {
-    const v = valueAt(d, r.id, s.col);
-    return v ? [{ v, size: sizeOf(d, s.a + i) }] : [];
-  });
-  const [kept, ...lost] = vals;
+  const [kept, ...lost] = valuesIn(d, s);
   return {
-    heading: `Merge ${s.b - s.a + 1} cells in ${colName(d, s.col)}?`,
+    heading: `Merge ${count(s)} cells in ${where(d, s).cols}?`,
     label: "Merge cells",
     text: lost.length
       ? `The merged cell keeps ${kept.size}'s value, ${kept.v}. Saving removes the other ${lost.length}: ${and(lost.map((x) => `${x.v} (${x.size})`))}.`
@@ -825,23 +847,24 @@ export function merging(d: Draft, s: Cells) {
   };
 }
 /**
- * Merges the cells: the first value moves to the top cell and the cells it
- * covers are emptied, so a save keeps no value shoppers can't see.
+ * Merges the cells: the first value moves to the top left cell and the cells
+ * it covers are emptied, so a save keeps no value shoppers can't see.
  */
 export function merge(d: Draft, s: Cells): Draft {
   const t = table(d);
   const rows = spanOf(d, s);
-  const keys = new Set(rows.map((r) => `${r.id}.${s.col}`));
-  const kept = rows.map((r) => valueAt(d, r.id, s.col)).find(Boolean);
+  const cols = colsOf(d, s).map((c) => c.id);
+  const keys = new Set(rows.flatMap((r) => cols.map((c) => `${r.id}.${c}`)));
+  const kept = valuesIn(d, s)[0]?.v;
   const next = withTable(d, {
     rows: t.rows.map((r) =>
-      keys.has(`${r.id}.${s.col}`)
-        ? { ...r, cells: strip(r.cells, (k) => k === s.col) }
+      rows.includes(r)
+        ? { ...r, cells: strip(r.cells, (k) => cols.includes(k)) }
         : r,
     ),
     merges: [
       ...(t.merges ?? []),
-      { row: rows[0].id, col: s.col, rows: rows.length, cols: 1 },
+      { row: rows[0].id, col: s.col, rows: rows.length, cols: cols.length },
     ],
   });
   const top = `${rows[0].id}.${s.col}`;
@@ -854,6 +877,18 @@ export function merge(d: Draft, s: Cells): Draft {
     cells[top] = kept;
   else if (kept) words[`${t.id}.${top}`] = kept;
   return { ...next, cells, content: { ...next.content, words } };
+}
+/**
+ * The warning for a merge in the size column, which an import can store:
+ * shoppers see its first size across its rows.
+ */
+export function sizeMerge(d: Draft, m: { r0: number; rows: number }) {
+  const names = Array.from({ length: m.rows }, (_, i) => sizeOf(d, m.r0 + i));
+  const n = m.rows;
+  return {
+    heading: `${and(names)} share one size cell on your store`,
+    text: `Shoppers see ${names[0]} across ${n === 2 ? "both" : `all ${n}`} rows and never see ${and(names.slice(1), "or")}. Unmerge to show each size on its own.`,
+  };
 }
 export const unmerge = (d: Draft, row: string, col: string) =>
   withTable(d, {
@@ -954,6 +989,29 @@ export function found(p: Pasted) {
   return `Found ${n} ${n === 1 ? "size" : "sizes"} and ${m} ${m === 1 ? "measurement" : "measurements"}${m ? `: ${and(names.map((x) => x || "Measurement"))}` : ""}`;
 }
 
+/** The paste dialog's lines for a table past a table's sizes or columns, or null. */
+export function overLimits(p: Pasted) {
+  const [n, w] = [p.rows.length, p.columns.length];
+  const [rows, cols] = [n > MAX_ROWS, w > MAX_COLUMNS];
+  const fix = "or fewer. You can put the rest in another table.";
+  if (rows && cols)
+    return {
+      heading: `Found ${n} sizes and ${w} columns. A table holds up to ${MAX_ROWS} sizes and ${MAX_COLUMNS} columns.`,
+      text: `Paste ${MAX_ROWS} rows and ${MAX_COLUMNS} columns ${fix}`,
+    };
+  if (rows)
+    return {
+      heading: `Found ${n} sizes. A table holds up to ${MAX_ROWS}.`,
+      text: `Paste ${MAX_ROWS} rows ${fix}`,
+    };
+  if (cols)
+    return {
+      heading: `Found ${w} columns. A table holds up to ${MAX_COLUMNS}.`,
+      text: `Paste ${MAX_COLUMNS} columns ${fix}`,
+    };
+  return null;
+}
+
 /**
  * The first table filled from a paste. It keeps its id, title, sub and note;
  * a column or size named as before keeps its id, so the fit finder still asks
@@ -1046,12 +1104,25 @@ const missing = (d: Draft) =>
 /** The columns US, UK, EU, AU adds fit under the cap, like Add measurement. */
 export const canAll = (d: Draft) =>
   table(d).columns.length + missing(d).length <= MAX_COLUMNS;
-/** US only loses no sizes: the UK, EU and AU columns are empty (#167). */
+/** US only loses no sizes, so it needs no dialog: the UK, EU and AU columns are empty. */
 export const canUsOnly = (d: Draft) =>
   countries(d).every(
     (c) =>
       c.country === "US" || table(d).rows.every((r) => !valueAt(d, r.id, c.id)),
   );
+/** The dialog before US only takes out UK, EU or AU columns that hold sizes. */
+export function usOnly(d: Draft) {
+  const gone = countries(d).filter((c) => c.country !== "US");
+  const rows = table(d).rows;
+  const n = rows.filter((r) => gone.some((c) => valueAt(d, r.id, c.id))).length;
+  const k = gone.length;
+  const cols = k === 1 ? "column" : "columns";
+  return {
+    heading: "Keep US sizes only?",
+    label: `Remove ${k} ${cols}`,
+    text: `Saving removes the ${and([...new Set(gone.map((c) => c.country))])} ${cols} from ${n === rows.length && n > 1 ? "all " : ""}${n} ${n === 1 ? "size" : "sizes"}. Shoppers will see US sizes only, with no size switch.`,
+  };
+}
 /**
  * "all" adds the missing systems' columns, named like "UK size", after the
  * last country column; "us" removes the UK, EU and AU columns and keeps or

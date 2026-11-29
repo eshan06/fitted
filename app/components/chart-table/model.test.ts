@@ -48,6 +48,10 @@ import {
   removeTableErrors,
   setVideo,
   tableTitle,
+  where,
+  sizeMerge,
+  usOnly,
+  overLimits,
 } from "./model";
 
 const chart = (): ChartInput =>
@@ -1246,5 +1250,76 @@ describe("fit video", () => {
     expect("fieldErrors" in r && r.fieldErrors).toEqual({
       "content.videoUrl": "Use an https link from YouTube or Vimeo.",
     });
+  });
+});
+
+describe("table states: block merges, merged sizes, US only, oversized pastes", () => {
+  // XS, S and M.
+  const three = () =>
+    setWord(addSize(toDraft(chart(), "DRAFT")), "t1.r2.size", "M");
+
+  it("merges a block across columns, keeping the first value row by row", () => {
+    const d = three();
+    const block = { col: "us", a: 0, b: 1, cols: 2 };
+    expect(merging(d, block)).toEqual({
+      heading: "Merge 4 cells in US size and Bust?",
+      label: "Merge cells",
+      text: "The merged cell keeps XS's value, 0–2. Saving removes the other 2: 31–32 (XS) and 33.5 (S).",
+    });
+    expect(where(d, block)).toEqual({
+      cols: "US size and Bust",
+      sizes: "XS to S",
+    });
+    expect(canMerge(d, block)).toBe(true);
+    const m = merge(d, block);
+    const saved = validateChart(input(m)).content;
+    expect(saved.tables[0].merges).toEqual([
+      { row: "xs", col: "us", rows: 2, cols: 2 },
+    ]);
+    expect(saved.words["t1.xs.us"]).toBe("0–2");
+    expect(saved.tables[0].rows.map((r) => r.cells)).toEqual([{}, {}, {}]);
+    // Overlapping it, or one cell, can't merge; one size across two columns can.
+    expect(canMerge(m, { col: "bust", a: 1, b: 2 })).toBe(false);
+    expect(canMerge(m, { col: "bust", a: 2, b: 2 })).toBe(false);
+    expect(canMerge(m, { col: "us", a: 2, b: 2, cols: 2 })).toBe(true);
+    expect(where(m, { col: "us", a: 2, b: 2, cols: 2 }).sizes).toBe("M");
+  });
+
+  it("names a size merge's sizes and the ones shoppers never see", () => {
+    expect(sizeMerge(three(), { r0: 0, rows: 3 })).toEqual({
+      heading: "XS, S and M share one size cell on your store",
+      text: "Shoppers see XS across all 3 rows and never see S or M. Unmerge to show each size on its own.",
+    });
+  });
+
+  it("counts the columns and sizes US only takes out", () => {
+    const all = setRegions(toDraft(chart(), "DRAFT"), "all");
+    expect(usOnly(setWord(all, "t1.s.c2", "8"))).toEqual({
+      heading: "Keep US sizes only?",
+      label: "Remove 3 columns",
+      text: "Saving removes the UK, EU and AU columns from 1 size. Shoppers will see US sizes only, with no size switch.",
+    });
+    const uk = remove(remove(all, { col: "c3" }), { col: "c4" });
+    const both = setWord(setWord(uk, "t1.s.c2", "8"), "t1.xs.c2", "4");
+    expect(usOnly(both).label).toBe("Remove 1 column");
+    expect(usOnly(both).text).toContain("the UK column from all 2 sizes.");
+  });
+
+  it("lets a paste fill a table up to 60 sizes and 20 columns", () => {
+    const p = (rows: number, cols: number) => ({
+      head: Array<string>(cols).fill("M"),
+      rows: Array.from({ length: rows }, () => Array<string>(cols).fill("1")),
+      columns: Array.from({ length: cols }, () => ({
+        id: "",
+        kind: "text" as const,
+      })),
+    });
+    expect(overLimits(p(60, 20))).toBeNull();
+    expect(overLimits(p(61, 20))?.heading).toBe(
+      "Found 61 sizes. A table holds up to 60.",
+    );
+    expect(overLimits(p(1, 21))?.text).toBe(
+      "Paste 20 columns or fewer. You can put the rest in another table.",
+    );
   });
 });

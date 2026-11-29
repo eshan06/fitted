@@ -167,6 +167,11 @@
   font-size: 0.8125rem;
   line-height: 1.5;
 }
+/* Found, but past a table's limits (the Editor board's "Paste: over the limits"). */
+.paste .found.over {
+  background: #fee9e8;
+  color: #8e1f0b;
+}
 .paste .found strong {
   font-size: 0.875rem;
 }
@@ -243,7 +248,9 @@
 .editor .sheet .sel .cell:not(.bad) {
   background: #e9eef9;
 }
-/* A stored number the save drops (the Editor board's amber cell). */
+/* A stored number the save drops (the Editor board's amber cell), and a
+   cell under a size merge, which shoppers don't see. */
+.editor .sheet .under .cell:not(.bad),
 .editor .sheet .cell.drop:not(.bad) {
   background: #fff1d6;
   box-shadow: inset 0 0 0 2px #8a6116;

@@ -11,6 +11,8 @@ export function PasteDialog(props: {
   const [text, setText] = useState("");
   const pasted = model.readPaste(text);
   const bad = !!text.trim() && !pasted;
+  // A table past a table's limits is found, but can't fill one.
+  const over = pasted && model.overLimits(pasted);
   return (
     <dialog
       className="confirm paste"
@@ -56,7 +58,13 @@ export function PasteDialog(props: {
             Sizes go in the first column and measurements in the rest.
           </p>
         )}
-        {pasted && (
+        {over && (
+          <div role="alert" className="found over">
+            <strong>{over.heading}</strong>
+            <span>{over.text}</span>
+          </div>
+        )}
+        {pasted && !over && (
           <div role="status" className="found">
             <strong>{model.found(pasted)}</strong>
             <span>
@@ -90,7 +98,7 @@ export function PasteDialog(props: {
       </div>
       <div className="foot">
         <s-button onClick={props.onClose}>Cancel</s-button>
-        {pasted ? (
+        {pasted && !over ? (
           <s-button variant="primary" onClick={() => props.onFill(pasted)}>
             Replace the table
           </s-button>
