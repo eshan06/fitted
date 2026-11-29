@@ -257,6 +257,9 @@ describe("chart editor screen", () => {
     expect(text()).toContain(
       "Shopify refused the save, so the chart on your store hasn't changed. Your edits are still here.",
     );
+    expect(document.querySelector("s-banner strong")?.textContent).toBe(
+      "Ask the store owner to give your account edit access to Metaobjects in Settings › Users.",
+    );
     expect(text()).toContain(
       "Ask the store owner to give your account edit access to Metaobjects in Settings › Users.",
     );
