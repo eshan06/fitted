@@ -18,6 +18,7 @@ const m = vi.hoisted(() => ({
   resolveIfStale: vi.fn(),
   extensions: vi.fn(),
   findUnique: vi.fn(),
+  opensByChart: vi.fn(),
 }));
 vi.mock("../shopify.server", () => ({
   authenticate: { admin: m.authenticate },
@@ -36,6 +37,10 @@ vi.mock("../models/chart.server", async (orig) => ({
 }));
 vi.mock("../models/rules.server", () => ({
   resolveIfStale: m.resolveIfStale,
+}));
+vi.mock("../models/stats.server", async (orig) => ({
+  ...(await orig<typeof import("../models/stats.server")>()),
+  opensByChart: m.opensByChart,
 }));
 vi.mock("../models/admin.server", async (orig) => ({
   ...(await orig<typeof import("../models/admin.server")>()),
@@ -111,6 +116,7 @@ beforeEach(() => {
     ),
   );
   m.extensions.mockResolvedValue([]);
+  m.opensByChart.mockResolvedValue(new Map());
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -166,6 +172,7 @@ describe("loading Home", () => {
           status: "ACTIVE",
           note: null,
           products: N(30),
+          opens: 0,
         },
         expect.objectContaining({
           name: "Untitled chart",
@@ -178,7 +185,14 @@ describe("loading Home", () => {
         covered: N(312),
         missing: ["Merino crew socks"],
       },
+      opens: 0,
+      top: null,
     });
+    // Only the shop's own charts, as the store lists them.
+    expect(m.opensByChart).toHaveBeenCalledExactlyOnceWith(
+      SHOP,
+      [1, 2, 3].map((n) => `gid://shopify/Metaobject/${n}`),
+    );
     expect(m.authenticate).toHaveBeenCalledOnce();
     // Never the check itself, which the shell streams and settles.
     expect(m.lastConfirmedPlan).toHaveBeenCalledExactlyOnceWith(SHOP);
@@ -186,6 +200,70 @@ describe("loading Home", () => {
     expect(m.pricingPlansUrl).toHaveBeenCalledWith(admin, SHOP);
     expect(m.productCoverage).toHaveBeenCalledWith(admin);
     expect(m.resolveIfStale).toHaveBeenCalledExactlyOnceWith(SHOP);
+  });
+
+  it("counts the last 30 days' opens on the shop's own charts only, and names the most opened", async () => {
+    m.chartPages.mockReturnValue(
+      pages([
+        stored(1, "ACTIVE"),
+        stored(2, "DRAFT", { name: "" }),
+        stored(3, "ACTIVE"),
+      ]),
+    );
+    m.opensByChart.mockResolvedValue(
+      new Map([
+        ["gid://shopify/Metaobject/1", 40],
+        ["gid://shopify/Metaobject/2", 1102],
+        ["gid://shopify/Metaobject/3", 1102], // a tie keeps the first
+        // A chart id a shopper's browser sent that isn't the shop's.
+        ["gid://shopify/Metaobject/99", 5000],
+      ]),
+    );
+    const home = (await (await load()).home) as Ok;
+    expect(home.opens).toBe(2244);
+    expect(home.top).toEqual({ name: "Untitled chart", opens: 1102 });
+    expect(home.rows.map((r) => [r.name, r.opens])).toEqual([
+      ["Chart 3", 1102],
+      ["Untitled chart", 1102],
+      ["Chart 1", 40],
+    ]);
+  });
+
+  it("counts every chart's opens, not only the five charts it shows", async () => {
+    // Chart 1 has the fewest products, so "Your charts" leaves it out.
+    m.chartPages.mockReturnValue(
+      pages([1, 2, 3, 4, 5, 6].map((n) => stored(n, "ACTIVE"))),
+    );
+    m.opensByChart.mockResolvedValue(
+      new Map([
+        ["gid://shopify/Metaobject/1", 900],
+        ["gid://shopify/Metaobject/6", 100],
+      ]),
+    );
+    const home = (await (await load()).home) as Ok;
+    expect(home.rows.map((r) => r.name)).not.toContain("Chart 1");
+    expect(home.opens).toBe(1000);
+    expect(home.top).toEqual({ name: "Chart 1", opens: 900 });
+  });
+
+  it("answers a failed stats read with the error state, logging only the database error's name", async () => {
+    m.chartPages.mockReturnValue(pages([stored(1, "ACTIVE")]));
+    // The real model's wrapping of a database failure.
+    const { StatsError } = await import("../models/stats.server");
+    m.opensByChart.mockRejectedValue(
+      new StatsError("PrismaClientKnownRequestError"),
+    );
+    const home = await (await load()).home;
+    expect(home).toEqual({
+      error: { code: "server", message: expect.any(String) },
+    });
+    expect(JSON.parse(logs[0])).toEqual({
+      level: "error",
+      msg: "Stats didn't load",
+      shop: SHOP,
+      route: "app._index",
+      detail: "PrismaClientKnownRequestError",
+    });
   });
 
   it("shows at most five charts, most products first", async () => {
@@ -293,6 +371,7 @@ describe("the screen", () => {
         status: "ACTIVE",
         note: null,
         products: N(148),
+        opens: 1102,
       },
       {
         id: "gid://shopify/Metaobject/4",
@@ -300,6 +379,7 @@ describe("the screen", () => {
         status: "DRAFT",
         note: "Check units",
         products: N(27),
+        opens: 254,
       },
     ],
     products: {
@@ -307,6 +387,8 @@ describe("the screen", () => {
       covered: N(312),
       missing: ["Merino crew socks", "Canvas tote bag"],
     },
+    opens: 2418,
+    top: { name: "Women's tops", opens: 1102 },
   };
   const show = async (...homes: Promise<Data>[]) => {
     let calls = 0;
@@ -343,8 +425,11 @@ describe("the screen", () => {
     expect(
       el.querySelector(`s-link[href="${PLANS}"]`)?.getAttribute("target"),
     ).toBe("_top");
-    expect(t).toContain("Women's tops148Published");
-    expect(t).toContain("Shoes (US, UK, EU)27Check units");
+    expect(t).toContain("Women's tops1481,102Published");
+    expect(t).toContain("Shoes (US, UK, EU)27254Check units");
+    expect(
+      [...el.querySelectorAll("s-table-header")].map((h) => h.textContent),
+    ).toEqual(["Chart", "Products", "Opens", "Status"]);
     expect(el.querySelector('s-link[href="/app/charts/4"]')?.textContent).toBe(
       "Check units",
     );
@@ -370,6 +455,61 @@ describe("the screen", () => {
     );
   });
 
+  // The three stat cards, each a section named by its label.
+  const stat = (el: Element, label: string) =>
+    text(el.querySelector(`s-section[accessibilityLabel="${label}"]`)!);
+
+  it("shows the last 30 days' opens, products with a chart and the most opened chart", async () => {
+    const el = await show(Promise.resolve(OK));
+    expect(el.querySelector("s-heading")?.textContent).toBe("Setup guide");
+    expect(
+      [...el.querySelectorAll("s-heading")].map((h) => h.textContent),
+    ).toContain("Last 30 days");
+    expect(stat(el, "Size guide opens")).toBe("Size guide opens2,418");
+    expect(stat(el, "Products with a chart")).toBe(
+      "Products with a chart312 of 340",
+    );
+    expect(stat(el, "Most opened chart")).toBe(
+      "Most opened chartWomen's tops1,102 opens",
+    );
+    expect(text(el)).not.toContain("Numbers show up here");
+  });
+
+  it("counts one open in the singular, and products as floors past Shopify's cap", async () => {
+    const el = await show(
+      Promise.resolve({
+        ...OK,
+        opens: 1,
+        top: { name: "Women's tops", opens: 1 },
+        products: { all: N(10000, true), covered: N(10000, true), missing: [] },
+      }),
+    );
+    expect(stat(el, "Most opened chart")).toBe(
+      "Most opened chartWomen's tops1 open",
+    );
+    expect(stat(el, "Products with a chart")).toBe(
+      "Products with a chart10,000+ of 10,000+",
+    );
+  });
+
+  it("says when numbers come while no shopper has opened a guide in 30 days", async () => {
+    const el = await show(
+      Promise.resolve({
+        ...OK,
+        rows: OK.rows.map((r) => ({ ...r, opens: 0 })),
+        opens: 0,
+        top: null,
+      }),
+    );
+    expect(stat(el, "Last 30 days")).toBe(
+      "Numbers show up here once shoppers start opening your size guides.",
+    );
+    expect(
+      el.querySelector('[accessibilityLabel="Size guide opens"]'),
+    ).toBeNull();
+    expect(text(el)).toContain("Women's tops1480Published");
+  });
+
   it("shows a draft without a note as Draft, and one product in the singular", async () => {
     const el = await show(
       Promise.resolve({
@@ -378,7 +518,7 @@ describe("the screen", () => {
         products: { all: N(340), covered: N(339), missing: ["Socks"] },
       }),
     );
-    expect(text(el)).toContain("Shoes (US, UK, EU)27Draft");
+    expect(text(el)).toContain("Shoes (US, UK, EU)27254Draft");
     expect(
       el.querySelector(
         's-section[accessibilityLabel="1 product has no size guide"]',
@@ -415,12 +555,18 @@ describe("the screen", () => {
         limit: 3,
         rows: [],
         products: { all: N(340), covered: N(0), missing: [] },
+        opens: 0,
+        top: null,
       }),
     );
     expect(banner(el)).toBe(
       "Free plan: 3 charts, CSV export, no watermark. No order fees on any plan.",
     );
     expect(text(el)).not.toContain("Your charts");
+    // The stats come after the setup guide, waiting for a first open.
+    expect(text(el)).toMatch(
+      /Setup guide.*Last 30 daysNumbers show up here once shoppers start opening your size guides\.$/,
+    );
   });
 
   it("shows a returning Free shop how many of its 3 charts are published", async () => {
@@ -721,9 +867,15 @@ describe("the screen", () => {
       new Promise<Data>((r) => (fail = r)),
       Promise.resolve(OK),
     );
+    const loading = el.querySelector(
+      '[accessibilityLabel="Loading your size guides"]',
+    );
+    // The banner, the setup guide, three stat cards and the charts table.
     expect(
-      el.querySelector('[accessibilityLabel="Loading your size guides"]'),
-    ).not.toBeNull();
+      [...loading!.children].map((c) =>
+        c.tagName === "S-GRID" ? c.children.length : c.tagName,
+      ),
+    ).toEqual(["DIV", "S-SECTION", 3, "S-SECTION"]);
     await act(async () => fail({ error: { code: "shopify", message: "x" } }));
     expect(
       el.querySelector(

@@ -119,11 +119,11 @@ export default function Privacy() {
           while the page is open.
         </li>
         <li>
-          If your store uses Google Analytics, the size guide also reports size
-          guide opens, fit finder results and add-to-cart clicks to your own
-          Google Analytics, with only the chart&rsquo;s code name. Your Google
-          Analytics and consent settings apply, and we don&rsquo;t receive that
-          data.
+          If your store uses Google Analytics, Google Tag Manager or pixels in
+          Shopify&rsquo;s customer events, the size guide also reports size
+          guide opens, fit finder results and add-to-cart clicks to them, with
+          only the chart&rsquo;s code name. Your own analytics and consent
+          settings apply, and we don&rsquo;t receive that data.
         </li>
         <li>Fitted sets no advertising or tracking cookies.</li>
       </ul>

@@ -12,6 +12,7 @@ import {
   recordVersion,
 } from "./models/chart-history.server";
 import type { ChartInput } from "./models/chart.server";
+import { opensByChart } from "./models/stats.server";
 
 // billing.server.ts imports it for plan checks, which nothing here runs. A
 // resolve the job checks requeue finds no store: the offline session is
@@ -319,6 +320,40 @@ describe.runIf(hasDatabase)("the app database on Postgres", () => {
 
     expect(await prisma.event.count({ where: { shop } })).toBe(0);
     expect(await prisma.event.count({ where: { shop: otherShop } })).toBe(1);
+  });
+
+  it("counts a shop's size guide opens per chart over the last 30 days, and nothing else (§12)", async () => {
+    const shop = newShop();
+    const otherShop = newShop();
+    const tops = "gid://shopify/Metaobject/1301";
+    const shoes = "gid://shopify/Metaobject/1302";
+    const madeUp = "gid://shopify/Metaobject/9999"; // not one of the shop's
+    const at = (chartId: string, daysOld: number, type = "open") => ({
+      ...event(shop, daysOld),
+      chartId,
+      type,
+    });
+    await prisma.event.createMany({
+      data: [
+        at(tops, 0),
+        at(tops, 29.9),
+        at(shoes, 1),
+        at(tops, 30.1), // older than 30 days
+        at(tops, 0, "fit_result"),
+        at(shoes, 0, "add_to_cart"),
+        at(madeUp, 0),
+        event(otherShop),
+      ],
+    });
+
+    expect(await opensByChart(shop, [tops, shoes])).toEqual(
+      new Map([
+        [tops, 2],
+        [shoes, 1],
+      ]),
+    );
+    expect(await opensByChart(shop, [])).toEqual(new Map());
+    expect(await opensByChart(newShop(), [tops])).toEqual(new Map());
   });
 
   it("deletes size guide events over 90 days old with the job checks", async () => {
