@@ -328,6 +328,27 @@ describe("loading the editor", () => {
     });
   });
 
+  it("answers 403 saying so when Shopify refuses the staff member the chart (§15)", async () => {
+    m.getChart.mockRejectedValue(
+      new AccessDeniedError("Access denied for metaobject field."),
+    );
+    expect(await result(load("42"))).toEqual({
+      status: 403,
+      body: {
+        mode: "error",
+        error: {
+          code: "access",
+          message: expect.stringContaining("You need Products access"),
+        },
+      },
+    });
+    expect(JSON.parse(logs[0])).toMatchObject({
+      shop: SHOP,
+      route: "app.charts.$id",
+      detail: "Access denied for metaobject field.",
+    });
+  });
+
   it("passes the login redirect on when there's no session", async () => {
     const login = new Response(null, { status: 302 });
     m.authenticate.mockRejectedValue(login);

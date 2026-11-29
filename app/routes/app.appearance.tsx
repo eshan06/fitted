@@ -21,9 +21,11 @@ import {
   type Admin,
   AccessDeniedError,
   AdminApiError,
+  streamed,
   themeEditorUrl,
 } from "../models/admin.server";
 import { refused } from "../models/access.server";
+import { NO_ACCESS, NoAccess } from "../components/no-access";
 import { readFile, uploadFont } from "../models/files.server";
 import { FONT_MAX, FONT_WORDS, fontType } from "../lib/font-file";
 import {
@@ -84,7 +86,9 @@ async function load(admin: Parameters<typeof getSettings>[0], shop: string) {
     ))
       throw err;
     log(shop, err);
-    return refusal("load");
+    return err instanceof AccessDeniedError
+      ? { error: NO_ACCESS }
+      : refusal("load");
   }
 }
 
@@ -92,7 +96,11 @@ async function load(admin: Parameters<typeof getSettings>[0], shop: string) {
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   return {
-    appearance: load(admin, session.shop),
+    appearance: streamed(
+      admin,
+      () => authenticate.admin(request),
+      (a) => load(a, session.shop),
+    ),
     themeUrl: themeEditorUrl(session.shop),
   };
 };
@@ -187,7 +195,9 @@ export default function Appearance() {
       <Await resolve={appearance} errorElement={<Page body={<LoadError />} />}>
         {(a) =>
           "error" in a ? (
-            <Page body={<LoadError />} />
+            <Page
+              body={a.error.code === "access" ? <NoAccess /> : <LoadError />}
+            />
           ) : (
             <Editor
               key={a.digest ?? "new"}
