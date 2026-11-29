@@ -328,6 +328,27 @@ describe("loading the editor", () => {
     });
   });
 
+  it("answers 403 saying so when Shopify refuses the staff member the chart (§15)", async () => {
+    m.getChart.mockRejectedValue(
+      new AccessDeniedError("Access denied for metaobject field."),
+    );
+    expect(await result(load("42"))).toEqual({
+      status: 403,
+      body: {
+        mode: "error",
+        error: {
+          code: "access",
+          message: expect.stringContaining("You need Products access"),
+        },
+      },
+    });
+    expect(JSON.parse(logs[0])).toMatchObject({
+      shop: SHOP,
+      route: "app.charts.$id",
+      detail: "Access denied for metaobject field.",
+    });
+  });
+
   it("passes the login redirect on when there's no session", async () => {
     const login = new Response(null, { status: 302 });
     m.authenticate.mockRejectedValue(login);
@@ -421,6 +442,24 @@ describe("duplicating a chart", () => {
       detail: "secret detail",
     });
     expect(m.recordVersion).not.toHaveBeenCalled();
+  });
+
+  it("says Shopify refused this staff member the copy, naming the access (403)", async () => {
+    m.duplicateChart.mockRejectedValue(
+      refusal("metaobjectCreate", "write_metaobjects"),
+    );
+    expect(await result(post("42", { duplicate: COPY }))).toEqual({
+      status: 403,
+      body: {
+        error: {
+          code: "access",
+          message: askFor("your account edit access to Metaobjects"),
+        },
+      },
+    });
+    expect(m.recordVersion).not.toHaveBeenCalled();
+    // Shopify's raw text is logged, never shown.
+    expect(JSON.parse(logs[0]).detail).toContain("metaobjectCreate");
   });
 
   it("refuses a malformed handle or a chart that fails the checks (422)", async () => {

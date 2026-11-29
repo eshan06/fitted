@@ -40,10 +40,24 @@ function fakeStore(initial: Settings | null = null) {
     writes: 0,
     down: false,
     refuse: false,
+    denied: false, // Shopify refuses this staff member, as its client throws it
   };
   const graphql = vi.fn(
     async (query: string, opts?: { variables?: Record<string, unknown> }) => {
       if (store.down) throw new Error("socket hang up");
+      if (store.denied)
+        throw Object.assign(new Error("GraphQL Client: denied"), {
+          body: {
+            errors: {
+              graphQLErrors: [
+                {
+                  message: "Access denied for shopLocales field.",
+                  extensions: { code: "ACCESS_DENIED" },
+                },
+              ],
+            },
+          },
+        });
       if (query.includes("query FittedSettings"))
         return json({
           data: {
@@ -182,6 +196,24 @@ describe("loading and saving appearance", () => {
     );
   });
 
+  it("signs in again and loads when Shopify revoked the staff member's token (§3)", async () => {
+    // The library's bounce once it cleared the revoked token.
+    const revoked = {
+      graphql: vi.fn(async () => {
+        throw new Response(null, { status: 302 });
+      }),
+    };
+    m.authenticate.mockResolvedValueOnce({
+      admin: revoked,
+      session: { shop: SHOP },
+    });
+    expect((await load()).appearance).toMatchObject({
+      settings: saved(),
+      digest: "d0",
+    });
+    expect(m.authenticate).toHaveBeenCalledTimes(2);
+  });
+
   it("saves the edits and reads them back, keeping the fit finder and other languages", async () => {
     expect(await post({ digest: "d0", edits: edits() })).toEqual({
       status: 200,
@@ -282,12 +314,12 @@ describe("loading and saving appearance", () => {
     expect(JSON.parse(logs[0])).toMatchObject({ shop: SHOP });
   });
 
-  it("says the settings didn't load when Shopify refuses this staff member the read, logging why", async () => {
+  it("answers no access when Shopify refuses this staff member the read, logging why", async () => {
     store.admin.graphql.mockResolvedValue(
       json({ data: null, errors: [denied("shopLocales")] }),
     );
     expect((await load()).appearance).toMatchObject({
-      error: { code: "load" },
+      error: { code: "access" },
     });
     expect(JSON.parse(logs[0])).toMatchObject({ shop: SHOP });
   });
@@ -505,6 +537,34 @@ describe("appearance screen", () => {
     expect(text()).toContain("Still not working?");
 
     store.down = false;
+    await click("Try again");
+    expect(heading()).toEqual([]);
+    expect(byId("label").value).toBe("Size guide");
+  });
+
+  it("tells staff Shopify refuses the settings so, and Try again loads them once they have access (§15)", async () => {
+    store.denied = true;
+    expect((await load()).appearance).toEqual({
+      error: {
+        code: "access",
+        message: expect.stringContaining("You need Products access"),
+      },
+    });
+    // A save then gets the save's own refusal, never an error page.
+    expect(await post({ digest: "d0", edits: edits() })).toMatchObject({
+      status: 403,
+      body: { error: { code: "access" } },
+    });
+
+    await open();
+    expect(document.querySelector("h1")?.textContent).toBe(
+      "Appearance & languages",
+    );
+    expect(heading()).toEqual(["You need Products access"]);
+    expect(text()).toContain(
+      "Fitted can't show this page without it. Ask the store owner to add it to your account in Settings › Users.",
+    );
+    store.denied = false;
     await click("Try again");
     expect(heading()).toEqual([]);
     expect(byId("label").value).toBe("Size guide");

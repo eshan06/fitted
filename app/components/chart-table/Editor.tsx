@@ -555,9 +555,19 @@ export function Editor(props: {
             tone="critical"
             heading={`${initial.name} wasn't duplicated`}
           >
-            <s-paragraph>
-              Shopify didn&apos;t respond, so no copy was made.
-            </s-paragraph>
+            {/* Refused for this staff member: the bold line names the access to ask for. */}
+            {copy.error?.code === "access" ? (
+              <>
+                <s-paragraph>Shopify refused, so no copy was made.</s-paragraph>
+                <s-paragraph>
+                  <strong>{copy.error.message}</strong>
+                </s-paragraph>
+              </>
+            ) : (
+              <s-paragraph>
+                Shopify didn&apos;t respond, so no copy was made.
+              </s-paragraph>
+            )}
             {action("Try again", duplicate)}
           </s-banner>
         )}
