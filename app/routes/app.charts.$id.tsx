@@ -242,6 +242,7 @@ async function duplicate(
     if (err instanceof ChartNotFoundError) throw notFound();
     if (!(err instanceof AdminApiError)) throw err;
     logShopifyError(shop, err);
+    if (err instanceof AccessDeniedError) return refused(err);
     return fail(502, "shopify", "Shopify didn't respond, so no copy was made.");
   }
 }

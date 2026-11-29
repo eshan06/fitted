@@ -314,12 +314,12 @@ describe("loading and saving appearance", () => {
     expect(JSON.parse(logs[0])).toMatchObject({ shop: SHOP });
   });
 
-  it("says the settings didn't load when Shopify refuses this staff member the read, logging why", async () => {
+  it("answers no access when Shopify refuses this staff member the read, logging why", async () => {
     store.admin.graphql.mockResolvedValue(
       json({ data: null, errors: [denied("shopLocales")] }),
     );
     expect((await load()).appearance).toMatchObject({
-      error: { code: "load" },
+      error: { code: "access" },
     });
     expect(JSON.parse(logs[0])).toMatchObject({ shop: SHOP });
   });
@@ -550,10 +550,10 @@ describe("appearance screen", () => {
         message: expect.stringContaining("You need Products access"),
       },
     });
-    // A save then is a failed one, never an error page, until #216 draws its own refusal.
+    // A save then gets the save's own refusal, never an error page.
     expect(await post({ digest: "d0", edits: edits() })).toMatchObject({
-      status: 502,
-      body: { error: { code: "shopify" } },
+      status: 403,
+      body: { error: { code: "access" } },
     });
 
     await open();

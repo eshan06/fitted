@@ -444,6 +444,24 @@ describe("duplicating a chart", () => {
     expect(m.recordVersion).not.toHaveBeenCalled();
   });
 
+  it("says Shopify refused this staff member the copy, naming the access (403)", async () => {
+    m.duplicateChart.mockRejectedValue(
+      refusal("metaobjectCreate", "write_metaobjects"),
+    );
+    expect(await result(post("42", { duplicate: COPY }))).toEqual({
+      status: 403,
+      body: {
+        error: {
+          code: "access",
+          message: askFor("your account edit access to Metaobjects"),
+        },
+      },
+    });
+    expect(m.recordVersion).not.toHaveBeenCalled();
+    // Shopify's raw text is logged, never shown.
+    expect(JSON.parse(logs[0]).detail).toContain("metaobjectCreate");
+  });
+
   it("refuses a malformed handle or a chart that fails the checks (422)", async () => {
     m.duplicateChart.mockRejectedValue(
       new ChartValidationError({ handle: "Reload the page and try again" }),

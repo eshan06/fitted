@@ -2372,6 +2372,33 @@ describe("More actions: Duplicate and Copy link", () => {
     expect(missed()).toBe("Saved, but version history missed it");
   });
 
+  it("says Shopify refused the copy and which access to ask for, and Try again asks once more", async () => {
+    const ask =
+      "Ask the store owner to give your account edit access to Metaobjects in Settings › Users.";
+    const { sent } = await open(
+      [withCopy(), withCopy(), copyOf()],
+      [
+        { status: 403, body: { error: { code: "access", message: ask } } },
+        { status: 200, body: { duplicated: "43" } },
+      ],
+    );
+    await act(async () => item("Duplicate").click());
+    await settle();
+    // As the Editor board's Duplicate failed note words a refusal.
+    const banner = document.querySelector('s-banner[tone="critical"]');
+    expect(banner?.getAttribute("heading")).toBe(
+      "Women's tops wasn't duplicated",
+    );
+    expect(text()).toContain("Shopify refused, so no copy was made.");
+    expect(text()).not.toContain("didn't respond");
+    // The access to ask for is the bold line, as on the other refusals.
+    expect(banner?.querySelector("strong")?.textContent).toBe(ask);
+    expect(at.pathname).toBe("/app/charts/42");
+    await click("Try again");
+    expect(sent).toEqual([{ duplicate: COPY }, { duplicate: COPY }]);
+    expect(at.pathname).toBe("/app/charts/43");
+  });
+
   // A save rebuilds the editor, and its reload mints a new handle.
   const saved = () => ({
     ...stored("2026-11-19T10:05:00Z"),
