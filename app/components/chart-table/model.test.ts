@@ -1297,6 +1297,14 @@ describe("table states: block merges, merged sizes, US only, oversized pastes", 
     const m = merge(three(), s);
     expect(m.content.words).not.toHaveProperty(["t1.s.us"]);
     expect(input(m).content.tables[0].rows[1].cells).toEqual({});
+    expect(
+      merging(setCell(three(), "r2", "bust", "35–36"), {
+        col: "us",
+        a: 1,
+        b: 2,
+        cols: 2,
+      }).text,
+    ).toBe("Saving removes all 2 values: 33.5 (S) and 35–36 (M).");
     // A country size that fits stays, and the number beside it goes.
     const w = setRegions(three(), "all");
     const n = setWord(w, "t1.s.c4", "8");

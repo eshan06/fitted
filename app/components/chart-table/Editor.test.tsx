@@ -2756,6 +2756,20 @@ describe("table states: block merges, merged sizes, US only, oversized pastes", 
     expect(document.activeElement).toBe(byLabel("S, Fit"));
     await shift("S, Fit", "ArrowLeft", 2);
     expect(document.activeElement).toBe(byLabel("S, Fit"));
+    // Text selected from the start keeps shrinking, as in any field.
+    await act(async () => byLabel("S, Note").focus());
+    byLabel("S, Note").value = "Short";
+    byLabel("S, Note").setSelectionRange(0, 3);
+    await act(async () =>
+      byLabel("S, Note").dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowLeft",
+          shiftKey: true,
+          bubbles: true,
+        }),
+      ),
+    );
+    expect(document.activeElement).toBe(byLabel("S, Note"));
     // A drag from the cell it started on.
     await act(async () => byLabel("XS, Bust").focus());
     await act(async () =>
